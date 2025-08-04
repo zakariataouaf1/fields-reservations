@@ -1,0 +1,101 @@
+import React from "react";
+import { createBrowserRouter } from "react-router-dom";
+import Login from "../pages/Login";
+import Register from "../pages/Register";
+import Players from "../pages/Players";
+import Layout from "../layouts/Layout";
+import PlayerLayout from "../layouts/PlayerLayout";
+import GuestLayout from "../layouts/GuestLayout";
+import UserLogin from "../components/login/UserLogin";
+import ListMatches from "../components/matches/ListMatches";
+import Matches from "../components/matches/Matches";
+import FinishedMatches from "../components/matches/FinishedMatches";
+import Pitches from "../components/pitches/Pitches";
+import Pitch from "../components/pitches/Pitch";
+import MatchLobby from "../components/matches/MatchLobby";
+import PlayerProfileLayout from "../components/player/PlayerProfileLayout";
+import PlayerOverview from "../components/player/PlayerOverview";
+import PlayerMatches from "../components/player/PlayerMatches";
+import PlayerStats from "../components/player/PlayerStats";
+import PlayerAchievements from "../components/player/PlayerAchievements";
+import PlayerReviews from "../components/player/PlayerReviews";
+import Home from "../components/home/Home";
+import MatchStats from "../components/matches/MatchStats";
+import OwnerLayout from "../layouts/OwnerLayout";
+import DashboardOverview from "../components/owner-dashboard/Overview";
+import Overview from "../components/owner-dashboard/Overview";
+import OwnerPitches from "../components/owner-dashboard/OwnerPitches";
+import PitchSettings from "../components/owner-dashboard/PitchSettings";
+import UpcomingMatches from "../components/owner-dashboard/UpcomingMatches";
+import CompletedMatches from "../components/owner-dashboard/CompletedMatches";
+import PendingMatches from "../components/owner-dashboard/PendingMatches";
+
+export const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <Layout />, // public site layout (matches, pitches, news, players, login, register)
+    children: [
+      { index: true, element: <Home /> },
+      { path: "/matches", element: <Matches /> },
+      { path: "/matches/finished", element: <FinishedMatches /> },
+      { path: "/pitches", element: <Pitches /> },
+      { path: "/pitch/:id", element: <Pitch /> },
+      { path: "/matches/:matchId", element: <MatchLobby /> },
+      { path: "/matches/:matchId/stats", element: <MatchStats /> },
+      {
+        path: "/players/:userName",
+        element: <PlayerProfileLayout />,
+        children: [
+          { index: true, element: <PlayerOverview /> },
+          { path: "matches", element: <PlayerMatches /> },
+          { path: "stats", element: <PlayerStats /> },
+          { path: "achievements", element: <PlayerAchievements /> },
+          { path: "reviews", element: <PlayerReviews /> },
+        ],
+      },
+      { path: "*", element: <p>Not found</p> },
+    ],
+  },
+  {
+    path: "/owner-dashboard",
+    element: <OwnerLayout />,
+    children: [
+      { index: true, element: <Overview /> },
+      { path: "/owner-dashboard/my-pitches", element: <OwnerPitches /> },
+      {
+        path: "/owner-dashboard/my-pitches/:pitchId",
+        element: <PitchSettings />,
+      },
+      {
+        path: "/owner-dashboard/upcoming-matches/",
+        element: <UpcomingMatches />,
+      },
+      {
+        path: "/owner-dashboard/completed-matches/",
+        element: <CompletedMatches />,
+      },
+      {
+        path: "/owner-dashboard/pending-matches/",
+        element: <PendingMatches />,
+      },
+    ],
+  },
+
+  {
+    path: "/login",
+    element: <GuestLayout />, //
+    children: [
+      { index: true, element: <UserLogin /> },
+      { path: "register", element: <Register /> },
+    ],
+  },
+  /*   {
+    path: "/admin",
+    element: <AdminLayout />, // separate admin layout
+    children: [
+      { index: true, element: <AdminDashboard /> },
+      { path: "users", element: <AdminUsers /> },
+      // other admin routes here
+    ],
+  }, */
+]);
