@@ -2,6 +2,7 @@
 
 use App\Jobs\CheckAchievementsJob;
 use App\Jobs\UpdateMatchStatus;
+use App\Jobs\UpdateTournamentStatus;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -19,3 +20,10 @@ Schedule::job(CheckAchievementsJob::class)
 Schedule::job(UpdateMatchStatus::class)
     ->everySecond()
     ->withoutOverlapping();
+
+
+
+Schedule::job(UpdateTournamentStatus::class)
+    ->everySecond()
+    ->withoutOverlapping()
+    ->name('update-tournament-status');

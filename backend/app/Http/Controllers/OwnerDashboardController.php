@@ -2,10 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Pitch;
+use App\Models\Tournament;
+use App\Models\TournamentGroup;
+use App\Models\TournamentGroupMatchSchedule;
+use App\Models\TournamentGroupStanding;
+use App\Models\TournamentGroupTeam;
+use App\Models\TournamentMatch;
+use App\Models\TournamentRound;
+use App\Models\TournamentTeam;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 
 class OwnerDashboardController extends Controller
 {
@@ -350,5 +361,1140 @@ class OwnerDashboardController extends Controller
         });
 
         return response()->json(['message' => 'Player stats and match result saved successfully']);
+    }
+    public function createTournament(Request $request)
+    {
+        // Validate the incoming request
+        $validator = Validator::make($request->all(), [
+            'name' => 'required|string|max:255',
+            'pitch_id' => 'required|exists:pitches,id',
+            'format' => 'required|in:1v1,2v2,5v5,7v7',
+            'team_size' => 'required|integer|min:4',
+            'max_teams' => 'required|integer|in:4,8,16',
+            'registration_start' => 'required|date|after:now',
+            'registration_end' => 'required|date|after:registration_start',
+            'tournament_start' => 'required|date|after:registration_end',
+            'has_group_stage' => 'required|in:1,0', // Changed to accept "1" or "0"
+            'tournament_image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+        ]);
+
+        if ($validator->fails()) {
+            \Log::info($validator->errors());
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        // Get the authenticated user (owner)
+        $owner = Auth::user();
+
+        // Verify the pitch belongs to the owner
+        $pitch = Pitch::where('id', $request->pitch_id)
+            ->where('owner_id', $owner->id)
+            ->first();
+
+        if (!$pitch) {
+            return response()->json([
+                'message' => 'Pitch not found or not owned by user',
+            ], 403);
+        }
+
+
+
+        if ($pitch->format !== $request->format) {
+            return response()->json([
+                'message' => 'Format does not match pitch format',
+            ], 422);
+        }
+
+        // Verify team_size matches format (e.g., 5v5 -> 8 players)
+        $teamSizeMap = [
+            '1v1' => 1 + 3,
+            '2v2' => 2 + 3,
+            '5v5' => 5 + 3,
+            '7v7' => 7 + 3,
+        ];
+
+        if ($teamSizeMap[$request->format] !== (int) $request->team_size) {
+            return response()->json([
+                'message' => "Team size must be {$teamSizeMap[$request->format]} for {$request->format} format",
+            ], 422);
+        }
+
+        // Handle tournament image upload
+        $imagePath = null;
+        if ($request->hasFile('tournament_image')) {
+            $imagePath = $request->file('tournament_image')->store('tournament_images', 'public');
+        }
+
+        // Create the tournament
+        $tournament = Tournament::create([
+            'tournament_image' => $imagePath,
+            'owner_id' => $owner->id,
+            'pitch_id' => $request->pitch_id,
+            'name' => $request->name,
+            'format' => $request->format,
+            'team_size' => $request->team_size,
+            'max_teams' => $request->max_teams,
+            'registration_start' => $request->registration_start,
+            'registration_end' => $request->registration_end,
+            'tournament_start' => $request->tournament_start,
+            'tournament_end' => null,
+            'status' => 'pending',
+            'has_group_stage' => $request->has_group_stage === '1', // Convert to boolean
+        ]);
+
+        return response()->json([
+            'message' => 'Tournament created successfully',
+            'tournament' => $tournament,
+        ], 201);
+    }
+
+    public function getGroupStageData(Request $request, $tournamentId)
+    {
+        $user = Auth::user();
+        $tournament = Tournament::where('id', $tournamentId)
+            ->where('owner_id', $user->id)
+            ->firstOrFail();
+
+        if (!$tournament->has_group_stage) {
+            return response()->json(['message' => 'Tournament does not have a group stage'], 400);
+        }
+
+        $groups = TournamentGroup::where('tournament_id', $tournamentId)
+            ->orderBy('group_order')
+            ->get()
+            ->mapWithKeys(function ($group) use ($tournamentId) {
+                $teams = TournamentGroupTeam::where('group_id', $group->id)
+                    ->with('team')
+                    ->get()
+                    ->map(function ($groupTeam) {
+                        return [
+                            'id' => $groupTeam->team ? $groupTeam->team->id : null,
+                            'name' => $groupTeam->team ? $groupTeam->team->team_name : 'TBD',
+                        ];
+                    })
+                    ->filter(function ($team) {
+                        return $team['id'] !== null;
+                    })
+                    ->values()
+                    ->toArray();
+
+                $matches = TournamentGroupMatchSchedule::where('group_id', $group->id)
+                    ->with(['teamA', 'teamB'])
+                    ->get()
+                    ->map(function ($match) use ($tournamentId) {
+                        $tournamentMatch = TournamentMatch::where('tournament_id', $tournamentId)
+                            ->where('group_id', $match->group_id)
+                            ->where('team_a_id', $match->team_a_id)
+                            ->where('team_b_id', $match->team_b_id)
+                            ->first();
+
+                        return [
+                            'id' => "{$match->team_a_id}-{$match->team_b_id}-{$match->matchday}",
+                            'team1' => $match->teamA ? $match->teamA->team_name : 'TBD',
+                            'team2' => $match->teamB ? $match->teamB->team_name : 'TBD',
+                            'team1Id' => $match->team_a_id,
+                            'team2Id' => $match->team_b_id,
+                            'score1' => $tournamentMatch ? ($tournamentMatch->team_a_score ?? '') : '',
+                            'score2' => $tournamentMatch ? ($tournamentMatch->team_b_score ?? '') : '',
+                            'played' => $tournamentMatch && $tournamentMatch->status === 'completed',
+                            'matchday' => $match->matchday,
+                        ];
+                    })
+                    ->toArray();
+
+                $standings = TournamentGroupStanding::where('group_id', $group->id)
+                    ->with('team')
+                    ->orderBy('points', 'desc')
+                    ->orderBy('goal_difference', 'desc')
+                    ->orderBy('goals_for', 'desc')
+                    ->get()
+                    ->map(function ($standing, $index) {
+                        return [
+                            'team' => $standing->team ? $standing->team->team_name : 'TBD',
+                            'teamId' => $standing->team_id,
+                            'played' => $standing->matches_played,
+                            'wins' => $standing->wins,
+                            'draws' => $standing->draws,
+                            'losses' => $standing->losses,
+                            'goalsFor' => $standing->goals_for,
+                            'goalsAgainst' => $standing->goals_against,
+                            'goalDifference' => $standing->goal_difference,
+                            'points' => $standing->points,
+                            'position' => $index + 1,
+                            'qualified' => $standing->qualified,
+                        ];
+                    })
+                    ->toArray();
+
+                return [$group->group_name => [
+                    'group_id' => $group->id,
+                    'teams' => $teams,
+                    'matches' => $matches,
+                    'standings' => $standings,
+                ]];
+            })
+            ->toArray();
+
+        return response()->json(['groups' => $groups]);
+    }
+
+    public function storeGroupStageData(Request $request)
+    {
+        $user = Auth::user();
+        $request->validate([
+            'tournament_id' => 'required|exists:tournaments,id',
+            'group_id' => 'required|exists:tournament_groups,id',
+            'match_id' => 'required|string',
+            'team_a_id' => 'required|exists:tournament_teams,id',
+            'team_b_id' => 'required|exists:tournament_teams,id',
+            'team_a_score' => 'required|integer|min:0',
+            'team_b_score' => 'required|integer|min:0',
+            'matchday' => 'required|integer|min:1',
+        ]);
+
+        $tournament = Tournament::where('id', $request->tournament_id)
+            ->where('owner_id', $user->id)
+            ->firstOrFail();
+
+        if ($tournament->status !== 'ongoing') {
+            return response()->json(['message' => 'Tournament is not in ongoing status'], 400);
+        }
+
+        $groupRound = TournamentRound::where('tournament_id', $tournament->id)
+            ->where('round_type', 'group_stage')
+            ->first();
+
+        if (!$groupRound) {
+            return response()->json(['message' => 'Group stage round not found'], 400);
+        }
+
+        $matchSchedule = TournamentGroupMatchSchedule::where('group_id', $request->group_id)
+            ->where('team_a_id', $request->team_a_id)
+            ->where('team_b_id', $request->team_b_id)
+            ->where('matchday', $request->matchday)
+            ->first();
+
+        if (!$matchSchedule) {
+            return response()->json(['message' => 'Match schedule not found'], 404);
+        }
+
+        $match = TournamentMatch::updateOrCreate(
+            [
+                'tournament_id' => $tournament->id,
+                'group_id' => $request->group_id,
+                'team_a_id' => $request->team_a_id,
+                'team_b_id' => $request->team_b_id,
+            ],
+            [
+                'round_id' => $groupRound->id,
+                'pitch_id' => $tournament->pitch_id,
+                'match_datetime' => $tournament->tournament_start,
+                'team_a_score' => $request->team_a_score,
+                'team_b_score' => $request->team_b_score,
+                'status' => 'completed',
+                'match_number_in_round' => $matchSchedule->matchday,
+                'bracket_position' => $matchSchedule->matchday,
+                'winner_id' => $request->team_a_score > $request->team_b_score ? $request->team_a_id : ($request->team_a_score < $request->team_b_score ? $request->team_b_id : null),
+                'loser_id' => $request->team_a_score < $request->team_b_score ? $request->team_a_id : ($request->team_a_score > $request->team_b_score ? $request->team_b_id : null),
+            ]
+        );
+
+        $this->updateGroupStandings($request->group_id, $request->team_a_id, $request->team_b_id, $request->team_a_score, $request->team_b_score);
+
+        Log::info("Group stage data stored for match in tournament {$tournament->id}", [
+            'match_id' => $request->match_id,
+            'group_id' => $request->group_id,
+            'matchday' => $request->matchday,
+        ]);
+
+        return response()->json(['message' => 'Group stage data stored successfully']);
+    }
+
+
+    public function generateBrackets(Request $request)
+    {
+        $user = Auth::user();
+        $request->validate([
+            'tournament_id' => 'required|exists:tournaments,id',
+        ]);
+
+        $tournament = Tournament::where('id', $request->tournament_id)
+            ->where('owner_id', $user->id)
+            ->firstOrFail();
+
+        if (!$tournament->has_group_stage) {
+            return response()->json(['message' => 'Tournament does not have a group stage'], 400);
+        }
+
+        if ($tournament->status !== 'ongoing') {
+            return response()->json(['message' => 'Tournament is not in ongoing status'], 400);
+        }
+
+        // Check if all group stage matches are completed
+        $groups = TournamentGroup::where('tournament_id', $tournament->id)->get();
+        foreach ($groups as $group) {
+            $scheduledMatches = TournamentGroupMatchSchedule::where('group_id', $group->id)->count();
+            $completedMatches = TournamentMatch::where('tournament_id', $tournament->id)
+                ->where('group_id', $group->id)
+                ->where('status', 'completed')
+                ->count();
+            if ($scheduledMatches !== $completedMatches) {
+                return response()->json(['message' => 'Not all group stage matches are completed'], 400);
+            }
+        }
+
+        // Fetch qualified teams
+        $qualifiedTeams = TournamentGroupStanding::whereIn('group_id', $groups->pluck('id'))
+            ->where('qualified', true)
+            ->with('team')
+            ->get()
+            ->map(function ($standing) {
+                return [
+                    'team_id' => $standing->team_id,
+                    'team_name' => $standing->team ? $standing->team->team_name : 'TBD',
+                    'group_id' => $standing->group_id,
+                    'position' => $standing->position,
+                ];
+            })
+            ->sortBy([['group_id', 'asc'], ['position', 'asc']])
+            ->values()
+            ->toArray();
+
+        \Log::info('Qualified teams for tournament ' . $tournament->id, ['qualified_teams' => $qualifiedTeams]);
+        \Log::info('Type of qualifiedTeams', ['type' => gettype($qualifiedTeams), 'is_array' => is_array($qualifiedTeams)]);
+
+        if (count($qualifiedTeams) < 2) {
+            return response()->json(['message' => 'Not enough qualified teams to generate brackets'], 400);
+        }
+
+        // Create elimination rounds with qualified teams
+        $this->createEliminationRounds($tournament, $qualifiedTeams);
+
+        \Log::info("Elimination brackets generated for tournament {$tournament->id}", [
+            'qualified_teams' => $qualifiedTeams,
+        ]);
+
+        return response()->json(['message' => 'Elimination brackets generated successfully']);
+    }
+
+    public function getEliminationStageData(Request $request, $tournamentId)
+    {
+        $user = Auth::user();
+
+        // Validate tournamentId
+        if (!$tournamentId || !is_numeric($tournamentId)) {
+            \Log::error("Invalid tournament ID provided", ['tournamentId' => $tournamentId]);
+            return response()->json(['message' => 'The tournament id field is required.'], 422);
+        }
+
+        $tournament = Tournament::where('id', $tournamentId)
+            ->where('owner_id', $user->id)
+            ->first();
+
+        if (!$tournament) {
+            \Log::error("Tournament not found or not owned by user", ['tournamentId' => $tournamentId, 'userId' => $user->id]);
+            return response()->json(['message' => 'Tournament not found or unauthorized'], 404);
+        }
+
+        // Fetch elimination rounds (exclude group_stage)
+        $rounds = TournamentRound::where('tournament_id', $tournament->id)
+            ->where('round_type', '!=', 'group_stage')
+            ->orderBy('round_number', 'asc')
+            ->get();
+
+        if ($rounds->isEmpty()) {
+            \Log::warning("No elimination rounds found for tournament {$tournament->id}");
+            return response()->json(['message' => 'No elimination rounds found for this tournament'], 404);
+        }
+
+        $eliminationData = $rounds->map(function ($round) {
+            $matches = TournamentMatch::where('round_id', $round->id)
+                ->leftJoin('tournament_teams as team_a', 'tournament_matches.team_a_id', '=', 'team_a.id')
+                ->leftJoin('tournament_teams as team_b', 'tournament_matches.team_b_id', '=', 'team_b.id')
+                ->select(
+                    'tournament_matches.id',
+                    'tournament_matches.team_a_id',
+                    'team_a.team_name as team_a_name',
+                    'tournament_matches.team_b_id',
+                    'team_b.team_name as team_b_name',
+                    'tournament_matches.match_datetime',
+                    'tournament_matches.status',
+                    'tournament_matches.match_number_in_round',
+                    'tournament_matches.bracket_position',
+                    'tournament_matches.team_a_score',
+                    'tournament_matches.team_b_score'
+                )
+                ->orderBy('tournament_matches.match_number_in_round', 'asc')
+                ->get();
+
+            return [
+                'round_id' => $round->id,
+                'round_name' => $round->name,
+                'round_type' => $round->round_type,
+                'round_number' => $round->round_number,
+                'matches' => $matches,
+            ];
+        });
+
+        \Log::info("Elimination stage data fetched for tournament {$tournament->id}", [
+            'elimination_data' => $eliminationData->toArray(),
+        ]);
+
+        return response()->json([
+            'message' => 'Elimination stage data retrieved successfully',
+            'data' => $eliminationData,
+        ]);
+    }
+
+    private function createEliminationRounds(Tournament $tournament, array $qualifiedTeams)
+    {
+        $numTeams = count($qualifiedTeams);
+        if ($numTeams < 2) {
+            \Log::warning("Not enough qualified teams for tournament {$tournament->id} to create elimination rounds: {$numTeams} teams found");
+            return;
+        }
+
+        // Validate team data
+        foreach ($qualifiedTeams as $index => $team) {
+            if (!isset($team['team_id']) || !isset($team['group_id']) || !isset($team['position'])) {
+                \Log::error("Invalid team data at index {$index}", ['team' => $team]);
+                throw new \Exception("Invalid team data for tournament {$tournament->id}");
+            }
+        }
+
+        // Define round types based on number of teams
+        $rounds = [
+            32 => 'round_of_32',
+            16 => 'round_of_16',
+            8 => 'quarter_final',
+            4 => 'semi_final',
+            2 => 'final',
+        ];
+
+        // Find the appropriate round type for the number of qualified teams
+        $roundType = null;
+        foreach ($rounds as $bracketSize => $name) {
+            if ($numTeams === $bracketSize) {
+                $roundType = $name;
+                break;
+            }
+        }
+
+        if ($roundType === null) {
+            \Log::error("No suitable round type for {$numTeams} teams in tournament {$tournament->id}");
+            throw new \Exception("Cannot create bracket for {$numTeams} teams in tournament {$tournament->id}");
+        }
+
+        \Log::info("Selected round type for {$numTeams} teams: {$roundType}", [
+            'tournament_id' => $tournament->id,
+        ]);
+
+        // Check if round already exists
+        $existingRound = TournamentRound::where('tournament_id', $tournament->id)
+            ->where('round_type', $roundType)
+            ->exists();
+        if ($existingRound) {
+            \Log::warning("Elimination round {$roundType} already exists for tournament {$tournament->id}");
+            return;
+        }
+
+        // Create the first elimination round
+        $round = TournamentRound::create([
+            'tournament_id' => $tournament->id,
+            'name' => ucfirst(str_replace('_', ' ', $roundType)),
+            'round_number' => 2,
+            'teams_required' => $numTeams,
+            'round_type' => $roundType,
+            'is_active' => true,
+        ]);
+
+        // Pair teams: 1st of one group vs last of another
+        $matches = [];
+        $numGroups = count(array_unique(array_column($qualifiedTeams, 'group_id')));
+        \Log::info('Pairing teams for tournament ' . $tournament->id, ['num_teams' => $numTeams, 'num_groups' => $numGroups]);
+
+        // Reindex array to ensure sequential keys
+        $qualifiedTeams = array_values($qualifiedTeams);
+
+        for ($i = 0; $i < $numTeams / 2; $i++) {
+            if (!isset($qualifiedTeams[$i]) || !isset($qualifiedTeams[$numTeams - 1 - $i])) {
+                \Log::error("Invalid team index for pairing", ['i' => $i, 'num_teams' => $numTeams]);
+                throw new \Exception("Invalid team index for tournament {$tournament->id}");
+            }
+            $teamA = $qualifiedTeams[$i];
+            $teamB = $qualifiedTeams[$numTeams - 1 - $i];
+            \Log::info("Pairing match {$i}", [
+                'team_a' => $teamA,
+                'team_b' => $teamB,
+            ]);
+            $matches[] = [
+                'team_a_id' => $teamA['team_id'],
+                'team_b_id' => $teamB['team_id'],
+            ];
+        }
+
+        // Create matches for the round
+        $matchNumber = 1;
+        foreach ($matches as $match) {
+            \Log::info("Creating match {$matchNumber}", ['match' => $match]);
+            TournamentMatch::create([
+                'tournament_id' => $tournament->id,
+                'round_id' => $round->id,
+                'team_a_id' => $match['team_a_id'],
+                'team_b_id' => $match['team_b_id'],
+                'pitch_id' => $tournament->pitch_id,
+                'match_datetime' => $tournament->tournament_start,
+                'status' => 'scheduled',
+                'match_number_in_round' => $matchNumber,
+                'bracket_position' => $matchNumber,
+            ]);
+            $matchNumber++;
+        }
+
+        \Log::info("Elimination round {$roundType} created for tournament {$tournament->id} with {$numTeams} teams", [
+            'matches' => $matches,
+        ]);
+    }
+
+    private function updateGroupStandings($groupId, $teamAId, $teamBId, $scoreA, $scoreB)
+    {
+        $teamAStanding = TournamentGroupStanding::where('group_id', $groupId)
+            ->where('team_id', $teamAId)
+            ->firstOrFail();
+        $teamBStanding = TournamentGroupStanding::where('group_id', $groupId)
+            ->where('team_id', $teamBId)
+            ->firstOrFail();
+
+        $teamAStanding->matches_played += 1;
+        $teamBStanding->matches_played += 1;
+        $teamAStanding->goals_for += $scoreA;
+        $teamAStanding->goals_against += $scoreB;
+        $teamBStanding->goals_for += $scoreB;
+        $teamBStanding->goals_against += $scoreA;
+
+        if ($scoreA > $scoreB) {
+            $teamAStanding->wins += 1;
+            $teamAStanding->points += 3;
+            $teamBStanding->losses += 1;
+        } elseif ($scoreA < $scoreB) {
+            $teamBStanding->wins += 1;
+            $teamBStanding->points += 3;
+            $teamAStanding->losses += 1;
+        } else {
+            $teamAStanding->draws += 1;
+            $teamAStanding->points += 1;
+            $teamBStanding->draws += 1;
+            $teamBStanding->points += 1;
+        }
+
+        $teamAStanding->goal_difference = $teamAStanding->goals_for - $teamAStanding->goals_against;
+        $teamBStanding->goal_difference = $teamBStanding->goals_for - $teamBStanding->goals_against;
+
+        $teamAStanding->save();
+        $teamBStanding->save();
+
+        $standings = TournamentGroupStanding::where('group_id', $groupId)
+            ->orderBy('points', 'desc')
+            ->orderBy('goal_difference', 'desc')
+            ->orderBy('goals_for', 'desc')
+            ->get();
+
+        foreach ($standings as $index => $standing) {
+            $standing->position = $index + 1;
+            $standing->qualified = $index < 2;
+            $standing->save();
+        }
+    }
+
+    public function storeEliminationMatchStats(Request $request)
+    {
+        try {
+            $request->validate([
+                'match_id' => 'required|exists:tournament_matches,id',
+                'team_a_score' => 'required|integer|min:0',
+                'team_b_score' => 'required|integer|min:0',
+            ]);
+
+            DB::beginTransaction();
+
+            $match = TournamentMatch::findOrFail($request->match_id);
+
+            // Check if the match is in the final round and prevent ties
+            $round = TournamentRound::findOrFail($match->round_id);
+            if ($round->round_type === 'final' && $request->team_a_score === $request->team_b_score) {
+                \Log::error("Attempted to save a tie in the final round", [
+                    'match_id' => $request->match_id,
+                    'team_a_score' => $request->team_a_score,
+                    'team_b_score' => $request->team_b_score,
+                ]);
+                return response()->json([
+                    'message' => 'Final match cannot end in a tie',
+                ], 400);
+            }
+
+            $match->update([
+                'team_a_score' => $request->team_a_score,
+                'team_b_score' => $request->team_b_score,
+                'status' => 'completed',
+            ]);
+
+            // Fetch updated elimination stage data using joins
+            $data = TournamentRound::where('tournament_id', $match->tournament_id)
+                ->orderBy('round_number')
+                ->get()
+                ->map(function ($round) {
+                    $matches = TournamentMatch::where('round_id', $round->id)
+                        ->leftJoin('tournament_teams as team_a', 'tournament_matches.team_a_id', '=', 'team_a.id')
+                        ->leftJoin('tournament_teams as team_b', 'tournament_matches.team_b_id', '=', 'team_b.id')
+                        ->select(
+                            'tournament_matches.id',
+                            'tournament_matches.match_datetime',
+                            'tournament_matches.match_number_in_round',
+                            'tournament_matches.status',
+                            'tournament_matches.team_a_id',
+                            'team_a.team_name as team_a_name',
+                            'tournament_matches.team_a_score',
+                            'tournament_matches.team_b_id',
+                            'team_b.team_name as team_b_name',
+                            'tournament_matches.team_b_score'
+                        )
+                        ->get()
+                        ->map(function ($match) {
+                            return [
+                                'id' => $match->id,
+                                'match_datetime' => $match->match_datetime,
+                                'match_number_in_round' => $match->match_number_in_round,
+                                'status' => $match->status,
+                                'team_a_id' => $match->team_a_id,
+                                'team_a_name' => $match->team_a_name,
+                                'team_a_score' => $match->team_a_score,
+                                'team_b_id' => $match->team_b_id,
+                                'team_b_name' => $match->team_b_name,
+                                'team_b_score' => $match->team_b_score,
+                            ];
+                        })->toArray();
+
+                    return [
+                        'round_id' => $round->id,
+                        'round_name' => $round->round_name,
+                        'round_type' => $round->round_type,
+                        'round_number' => $round->round_number,
+                        'matches' => $matches,
+                    ];
+                })->toArray();
+
+            DB::commit();
+
+            return response()->json([
+                'data' => $data,
+                'message' => 'Match stats updated successfully',
+            ], 200);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error("Failed to update match stats: {$e->getMessage()}", [
+                'match_id' => $request->match_id,
+            ]);
+            return response()->json([
+                'message' => 'Failed to update match stats: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function generateNextEliminationRoundEndpoint(Request $request, $tournamentId)
+    {
+        try {
+            $user = Auth::user();
+
+            if (!$tournamentId || !is_numeric($tournamentId)) {
+                \Log::error("Invalid tournament ID provided", ['tournamentId' => $tournamentId]);
+                return response()->json(['message' => 'The tournament id field is required.'], 422);
+            }
+
+            $tournament = Tournament::where('id', $tournamentId)
+                ->where('owner_id', $user->id)
+                ->first();
+
+            if (!$tournament) {
+                \Log::error("Tournament not found or not owned by user", [
+                    'tournamentId' => $tournamentId,
+                    'userId' => $user->id,
+                ]);
+                return response()->json(['message' => 'Tournament not found or unauthorized'], 404);
+            }
+
+            $currentRound = TournamentRound::where('tournament_id', $tournament->id)
+                ->where('round_type', '!=', 'group_stage')
+                ->where('is_active', true)
+                ->orderBy('round_number', 'asc')
+                ->first();
+
+            if (!$currentRound) {
+                \Log::warning("No active elimination round found for tournament {$tournament->id}");
+                return response()->json(['message' => 'No active elimination round found'], 404);
+            }
+
+            $completedMatches = TournamentMatch::where('round_id', $currentRound->id)
+                ->where('status', 'completed')
+                ->count();
+            $totalMatches = TournamentMatch::where('round_id', $currentRound->id)->count();
+            if ($completedMatches !== $totalMatches) {
+                \Log::warning("Not all matches in round {$currentRound->id} are completed", [
+                    'completed' => $completedMatches,
+                    'total' => $totalMatches,
+                ]);
+                return response()->json(['message' => 'Not all matches in the current round are completed'], 400);
+            }
+
+            // Validate number of winners
+            $matches = TournamentMatch::where('round_id', $currentRound->id)->get();
+            $winners = $matches->filter(function ($match) {
+                return $match->team_a_score !== $match->team_b_score;
+            })->map(function ($match) {
+                return $match->team_a_score > $match->team_b_score ? $match->team_a_id : $match->team_b_id;
+            })->count();
+
+            $requiredWinners = $currentRound->round_type === 'quarter_final' ? 4 : 2;
+            if ($winners < $requiredWinners) {
+                \Log::warning("Not enough winners to create next round", [
+                    'tournament_id' => $tournament->id,
+                    'round_id' => $currentRound->id,
+                    'winners' => $winners,
+                    'required' => $requiredWinners,
+                ]);
+                return response()->json([
+                    'message' => 'Not enough winners to create or update next round',
+                ], 400);
+            }
+
+            if ($currentRound->round_type === 'final') {
+                \Log::info("Current round is final, no further rounds to generate", [
+                    'tournament_id' => $tournament->id,
+                    'round_id' => $currentRound->id,
+                ]);
+                return response()->json(['message' => 'Tournament has reached the final round'], 400);
+            }
+
+            DB::beginTransaction();
+
+            $this->generateNextEliminationRound($tournament, $currentRound);
+
+            // Fetch updated elimination stage data using joins
+            $data = TournamentRound::where('tournament_id', $tournamentId)
+                ->orderBy('round_number')
+                ->get()
+                ->map(function ($round) {
+                    $matches = TournamentMatch::where('round_id', $round->id)
+                        ->leftJoin('tournament_teams as team_a', 'tournament_matches.team_a_id', '=', 'team_a.id')
+                        ->leftJoin('tournament_teams as team_b', 'tournament_matches.team_b_id', '=', 'team_b.id')
+                        ->select(
+                            'tournament_matches.id',
+                            'tournament_matches.match_datetime',
+                            'tournament_matches.match_number_in_round',
+                            'tournament_matches.status',
+                            'tournament_matches.team_a_id',
+                            'team_a.team_name as team_a_name',
+                            'tournament_matches.team_a_score',
+                            'tournament_matches.team_b_id',
+                            'team_b.team_name as team_b_name',
+                            'tournament_matches.team_b_score'
+                        )
+                        ->get()
+                        ->map(function ($match) {
+                            return [
+                                'id' => $match->id,
+                                'match_datetime' => $match->match_datetime,
+                                'match_number_in_round' => $match->match_number_in_round,
+                                'status' => $match->status,
+                                'team_a_id' => $match->team_a_id,
+                                'team_a_name' => $match->team_a_name,
+                                'team_a_score' => $match->team_a_score,
+                                'team_b_id' => $match->team_b_id,
+                                'team_b_name' => $match->team_b_name,
+                                'team_b_score' => $match->team_b_score,
+                            ];
+                        })->toArray();
+
+                    return [
+                        'round_id' => $round->id,
+                        'round_name' => $round->round_name,
+                        'round_type' => $round->round_type,
+                        'round_number' => $round->round_number,
+                        'matches' => $matches,
+                    ];
+                })->toArray();
+
+            DB::commit();
+
+            return response()->json([
+                'data' => $data,
+                'message' => 'Next elimination round generated successfully',
+            ], 200);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error("Failed to generate next round: {$e->getMessage()}", [
+                'tournament_id' => $tournamentId,
+            ]);
+            return response()->json([
+                'message' => 'Failed to generate next round: ' . $e->getMessage(),
+            ], 400);
+        }
+    }
+
+    private function generateNextEliminationRound(Tournament $tournament, TournamentRound $currentRound)
+    {
+        $matches = TournamentMatch::where('round_id', $currentRound->id)
+            ->leftJoin('tournament_teams as team_a', 'tournament_matches.team_a_id', '=', 'team_a.id')
+            ->leftJoin('tournament_teams as team_b', 'tournament_matches.team_b_id', '=', 'team_b.id')
+            ->select(
+                'tournament_matches.id',
+                'tournament_matches.team_a_id',
+                'team_a.team_name as team_a_name',
+                'tournament_matches.team_b_id',
+                'team_b.team_name as team_b_name',
+                'tournament_matches.team_a_score',
+                'tournament_matches.team_b_score'
+            )
+            ->get();
+
+        $winners = $matches->map(function ($match) {
+            if ($match->team_a_score === null || $match->team_b_score === null) {
+                Log::warning("Match {$match->id} has incomplete scores", [
+                    'team_a_score' => $match->team_a_score,
+                    'team_b_score' => $match->team_b_score,
+                ]);
+                return null;
+            }
+            if ($match->team_a_score > $match->team_b_score) {
+                return [
+                    'team_id' => $match->team_a_id,
+                    'team_name' => $match->team_a_name ?: 'TBD',
+                ];
+            } elseif ($match->team_b_score > $match->team_a_score) {
+                return [
+                    'team_id' => $match->team_b_id,
+                    'team_name' => $match->team_b_name ?: 'TBD',
+                ];
+            } else {
+                Log::warning("Match {$match->id} ended in a tie", [
+                    'team_a_score' => $match->team_a_score,
+                    'team_b_score' => $match->team_b_score,
+                ]);
+                return null;
+            }
+        })->filter()->values()->toArray();
+
+        // Define round types and minimum winners required
+        $rounds = [
+            'round_of_32' => ['next' => 'round_of_16', 'min_winners' => 16],
+            'round_of_16' => ['next' => 'quarter_final', 'min_winners' => 8],
+            'quarter_final' => ['next' => 'semi_final', 'min_winners' => 4],
+            'semi_final' => ['next' => 'final', 'min_winners' => 2],
+            'final' => ['next' => null, 'min_winners' => 0],
+        ];
+
+        $currentRoundType = $currentRound->round_type;
+        if (!isset($rounds[$currentRoundType])) {
+            Log::error("Invalid current round type: {$currentRoundType}", [
+                'tournament_id' => $tournament->id,
+                'round_id' => $currentRound->id,
+            ]);
+            throw new \Exception("Invalid current round type: {$currentRoundType}");
+        }
+
+        $nextRoundInfo = $rounds[$currentRoundType];
+        if ($nextRoundInfo['next'] === null) {
+            Log::info("No further rounds to generate", [
+                'tournament_id' => $tournament->id,
+                'current_round_type' => $currentRoundType,
+            ]);
+            return;
+        }
+
+        $minWinners = $nextRoundInfo['min_winners'];
+        if (count($winners) < $minWinners) {
+            Log::error("Not enough winners to create or update next round", [
+                'tournament_id' => $tournament->id,
+                'current_round_id' => $currentRound->id,
+                'winners_count' => count($winners),
+                'required_winners' => $minWinners,
+            ]);
+            throw new \Exception("Not enough winners to create or update next round for tournament {$tournament->id}");
+        }
+
+        $nextRoundType = $nextRoundInfo['next'];
+        $nextRound = TournamentRound::where('tournament_id', $tournament->id)
+            ->where('round_type', $nextRoundType)
+            ->first();
+
+        if ($nextRound) {
+            Log::info("Next round {$nextRoundType} already exists for tournament {$tournament->id}, updating matches", [
+                'round_id' => $nextRound->id,
+                'winners_count' => count($winners),
+            ]);
+
+            TournamentMatch::where('round_id', $nextRound->id)->delete();
+
+            $nextRound->update([
+                'teams_required' => count($winners),
+                'is_active' => true,
+            ]);
+        } else {
+            Log::info("Creating new round {$nextRoundType} for tournament {$tournament->id}", [
+                'winners_count' => count($winners),
+            ]);
+
+            $currentRound->update(['is_active' => false]);
+
+            $nextRound = TournamentRound::create([
+                'tournament_id' => $tournament->id,
+                'name' => ucfirst(str_replace('_', ' ', $nextRoundType)),
+                'round_number' => $currentRound->round_number + 1,
+                'teams_required' => count($winners),
+                'round_type' => $nextRoundType,
+                'is_active' => true,
+            ]);
+        }
+
+        $matches = [];
+        for ($i = 0; $i < count($winners); $i += 2) {
+            if (isset($winners[$i + 1])) {
+                $matches[] = [
+                    'team_a_id' => $winners[$i]['team_id'],
+                    'team_b_id' => $winners[$i + 1]['team_id'],
+                ];
+            }
+        }
+
+        $matchNumber = 1;
+        foreach ($matches as $match) {
+            Log::info("Creating or updating match {$matchNumber} for round {$nextRoundType}", ['match' => $match]);
+            TournamentMatch::create([
+                'tournament_id' => $tournament->id,
+                'round_id' => $nextRound->id,
+                'team_a_id' => $match['team_a_id'],
+                'team_b_id' => $match['team_b_id'],
+                'pitch_id' => $tournament->pitch_id,
+                'match_datetime' => $tournament->tournament_start,
+                'status' => 'scheduled',
+                'match_number_in_round' => $matchNumber,
+                'bracket_position' => $matchNumber,
+            ]);
+            $matchNumber++;
+        }
+
+        Log::info("Round {$nextRoundType} processed for tournament {$tournament->id}", [
+            'round_id' => $nextRound->id,
+            'matches' => $matches,
+        ]);
+    }
+
+    public function resetEliminationRound(Request $request, $tournamentId, $roundId)
+    {
+        try {
+            DB::beginTransaction();
+
+            // Validate tournament and round
+            $round = TournamentRound::where('tournament_id', $tournamentId)
+                ->where('id', $roundId)
+                ->firstOrFail();
+
+            // Delete matches for this round and subsequent rounds
+            TournamentMatch::whereIn('round_id', function ($query) use ($tournamentId, $round) {
+                $query->select('id')
+                    ->from('tournament_rounds')
+                    ->where('tournament_id', $tournamentId)
+                    ->where('round_number', '>=', $round->round_number);
+            })->delete();
+
+            // Delete the rounds
+            TournamentRound::where('tournament_id', $tournamentId)
+                ->where('round_number', '>=', $round->round_number)
+                ->delete();
+
+            // Set the highest remaining round to active
+            TournamentRound::where('tournament_id', $tournamentId)
+                ->update(['is_active' => false]); // Deactivate all rounds first
+
+            $highestRemainingRound = TournamentRound::where('tournament_id', $tournamentId)
+                ->orderBy('round_number', 'desc')
+                ->first();
+
+            if ($highestRemainingRound) {
+                $highestRemainingRound->update(['is_active' => true]);
+                \Log::info("Activated round after reset", [
+                    'tournament_id' => $tournamentId,
+                    'round_id' => $highestRemainingRound->id,
+                    'round_name' => $highestRemainingRound->round_name,
+                ]);
+            } else {
+                \Log::info("No rounds left after reset for tournament {$tournamentId}");
+            }
+
+            DB::commit();
+
+            // Fetch updated elimination stage data
+            $data = TournamentRound::where('tournament_id', $tournamentId)
+                ->orderBy('round_number')
+                ->get()
+                ->map(function ($round) {
+                    $matches = TournamentMatch::where('round_id', $round->id)
+                        ->leftJoin('tournament_teams as team_a', 'tournament_matches.team_a_id', '=', 'team_a.id')
+                        ->leftJoin('tournament_teams as team_b', 'tournament_matches.team_b_id', '=', 'team_b.id')
+                        ->select(
+                            'tournament_matches.id',
+                            'tournament_matches.match_datetime',
+                            'tournament_matches.match_number_in_round',
+                            'tournament_matches.status',
+                            'tournament_matches.team_a_id',
+                            'team_a.team_name as team_a_name',
+                            'tournament_matches.team_a_score',
+                            'tournament_matches.team_b_id',
+                            'team_b.team_name as team_b_name',
+                            'tournament_matches.team_b_score'
+                        )
+                        ->get()
+                        ->map(function ($match) {
+                            return [
+                                'id' => $match->id,
+                                'match_datetime' => $match->match_datetime,
+                                'match_number_in_round' => $match->match_number_in_round,
+                                'status' => $match->status,
+                                'team_a_id' => $match->team_a_id,
+                                'team_a_name' => $match->team_a_name,
+                                'team_a_score' => $match->team_a_score,
+                                'team_b_id' => $match->team_b_id,
+                                'team_b_name' => $match->team_b_name,
+                                'team_b_score' => $match->team_b_score,
+                            ];
+                        })->toArray();
+
+                    return [
+                        'round_id' => $round->id,
+                        'round_name' => $round->round_name,
+                        'round_type' => $round->round_type,
+                        'round_number' => $round->round_number,
+                        'matches' => $matches,
+                    ];
+                })->toArray();
+
+            return response()->json([
+                'data' => $data,
+                'message' => 'Stage reset successfully',
+            ], 200);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error("Failed to reset stage: {$e->getMessage()}", [
+                'tournament_id' => $tournamentId,
+                'round_id' => $roundId,
+            ]);
+            return response()->json([
+                'message' => 'Failed to reset stage: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function getTournamentWinner(Request $request, $tournamentId)
+    {
+        try {
+            $user = Auth::user();
+
+            if (!$tournamentId || !is_numeric($tournamentId)) {
+                \Log::error("Invalid tournament ID provided for winner", ['tournamentId' => $tournamentId]);
+                return response()->json(['message' => 'The tournament id field is required.'], 422);
+            }
+
+            $tournament = Tournament::where('id', $tournamentId)
+                ->where('owner_id', $user->id)
+                ->first();
+
+            if (!$tournament) {
+                \Log::error("Tournament not found or not owned by user", [
+                    'tournamentId' => $tournamentId,
+                    'userId' => $user->id,
+                ]);
+                return response()->json(['message' => 'Tournament not found or unauthorized'], 404);
+            }
+
+            $finalRound = TournamentRound::where('tournament_id', $tournament->id)
+                ->where('round_type', 'final')
+                ->first();
+
+            if (!$finalRound) {
+                \Log::warning("No final round found for tournament {$tournament->id}");
+                return response()->json(['message' => 'No final round found. Tournament is not complete.'], 404);
+            }
+
+            $finalMatch = TournamentMatch::where('round_id', $finalRound->id)
+                ->where('status', 'completed')
+                ->first();
+
+            if (!$finalMatch) {
+                \Log::warning("Final match not completed for tournament {$tournament->id}", [
+                    'round_id' => $finalRound->id,
+                ]);
+                return response()->json(['message' => 'Final match is not completed.'], 400);
+            }
+
+            if ($finalMatch->team_a_score === null || $finalMatch->team_b_score === null) {
+                \Log::warning("Final match scores are incomplete", [
+                    'match_id' => $finalMatch->id,
+                    'team_a_score' => $finalMatch->team_a_score,
+                    'team_b_score' => $finalMatch->team_b_score,
+                ]);
+                return response()->json(['message' => 'Final match scores are incomplete.'], 400);
+            }
+
+            // Determine winner
+            $winnerTeamId = $finalMatch->team_a_score > $finalMatch->team_b_score
+                ? $finalMatch->team_a_id
+                : $finalMatch->team_b_id;
+
+            $winnerTeam = TournamentTeam::where('id', $winnerTeamId)
+                ->select('id', 'team_name', 'tournament_id', 'captain_id', 'is_public', 'status')
+                ->first();
+
+            if (!$winnerTeam) {
+                \Log::error("Winner team not found", [
+                    'team_id' => $winnerTeamId,
+                    'tournament_id' => $tournament->id,
+                ]);
+                return response()->json(['message' => 'Winner team not found.'], 404);
+            }
+
+            // Fetch players
+            $players = $winnerTeam->players ?? [];
+
+            $response = [
+                'team' => [
+                    'team_id' => $winnerTeam->id,
+                    'team_name' => $winnerTeam->team_name,
+                    'tournament_id' => $winnerTeam->tournament_id,
+                    'captain_id' => $winnerTeam->captain_id,
+                    'is_public' => $winnerTeam->is_public,
+                    'status' => $winnerTeam->status,
+                ],
+                'players' => $players->map(function ($player) {
+                    return [
+                        'player_id' => $player->id,
+                        'player_name' => $player->player_name,
+                        'username' => $player->username,
+                        'photo' => $player->photo,
+                    ];
+                })->toArray(),
+                'message' => 'Tournament winner retrieved successfully',
+            ];
+
+            return response()->json($response, 200);
+        } catch (\Exception $e) {
+            \Log::error("Failed to retrieve tournament winner: {$e->getMessage()}", [
+                'tournament_id' => $tournamentId,
+            ]);
+            return response()->json([
+                'message' => 'Failed to retrieve tournament winner: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 }

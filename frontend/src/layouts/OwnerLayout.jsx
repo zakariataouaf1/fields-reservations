@@ -10,6 +10,7 @@ import {
   ChevronRight,
   TestTube,
   Swords,
+  Trophy,
 } from "lucide-react";
 import { useAuth } from "../context/authContext";
 
@@ -170,7 +171,7 @@ export default function OwnerLayout() {
               >
                 <div className="flex items-center space-x-3">
                   <TestTube size={20} className="text-gray-500" />
-                  <span className="text-sm">Test</span>
+                  <span className="text-sm">Manage Tournaments</span>
                 </div>
                 <div className="transition-transform duration-200">
                   {isTestDropdownOpen ? (
@@ -190,7 +191,7 @@ export default function OwnerLayout() {
                 }`}
               >
                 <NavLink
-                  to="/test/option-1"
+                  to="/owner-dashboard/tournaments"
                   className={({ isActive }) =>
                     `block w-full text-left px-4 py-2 text-sm rounded-md transition-colors duration-150 ${
                       isActive
@@ -199,10 +200,10 @@ export default function OwnerLayout() {
                     }`
                   }
                 >
-                  Test Option 1
+                  List Tournaments
                 </NavLink>
                 <NavLink
-                  to="/test/option-2"
+                  to="/owner-dashboard/create-tournament/"
                   className={({ isActive }) =>
                     `block w-full text-left px-4 py-2 text-sm rounded-md transition-colors duration-150 ${
                       isActive
@@ -211,8 +212,9 @@ export default function OwnerLayout() {
                     }`
                   }
                 >
-                  Test Option 2
+                  Create Tournament
                 </NavLink>
+
                 <NavLink
                   to="/test/option-3"
                   className={({ isActive }) =>
@@ -231,7 +233,7 @@ export default function OwnerLayout() {
             {/* Create Tournament */}
             <li>
               <NavLink
-                to="/create-tournament"
+                to="/owner-dashboard/create-tournaments/"
                 className={({ isActive }) =>
                   `w-full flex items-center justify-between px-4 py-3 text-left rounded-lg font-medium transition-all duration-200 ${
                     isActive
@@ -242,11 +244,11 @@ export default function OwnerLayout() {
               >
                 {({ isActive }) => (
                   <div className="flex items-center space-x-3">
-                    <Settings
+                    <Trophy
                       size={20}
                       className={isActive ? "text-white" : "text-gray-500"}
                     />
-                    <span className="text-sm">Create Tournament</span>
+                    <span className="text-sm">Tournaments</span>
                   </div>
                 )}
               </NavLink>

@@ -17,6 +17,53 @@ const ownerDashboardApi = {
       },
     });
   },
+  storeTournament: async (data) => {
+    return await axiosClient.post("/owner/dashboard/tournament/create", data, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+  },
+  getGroupStageData: async (tournamentId) => {
+    return await axiosClient.get(
+      `/owner/dashboard/group-stage/${tournamentId}`
+    );
+  },
+  storeGroupStageData: async (data) => {
+    return await axiosClient.post("/owner/dashboard/group-stage/store", data);
+  },
+  generateBrackets: async (tournamentId) => {
+    return await axiosClient.post("/owner/dashboard/generate-brackets", {
+      tournament_id: tournamentId,
+    });
+  },
+  getEliminationStageData: async (tournamentId) => {
+    return await axiosClient.get(
+      `/owner/dashboard/elimination-stage/${tournamentId}`
+    );
+  },
+  storeEliminationMatchStats: async (matchId, data) => {
+    return await axiosClient.post("/owner/dashboard/elimination-stats/store", {
+      match_id: matchId,
+      team_a_score: data.team_a_score,
+      team_b_score: data.team_b_score,
+    });
+  },
+  generateNextEliminationRound: async (tournamentId) => {
+    return await axiosClient.post(
+      `/owner/dashboard/elimination-round/next/${tournamentId}`
+    );
+  },
+  resetEliminationRound: async (tournamentId, roundId) => {
+    return await axiosClient.post(
+      `/owner/dashboard/elimination-round/reset/${tournamentId}/${roundId}`
+    );
+  },
+  getTournamentWinner(tournamentId) {
+    return axiosClient.get(
+      `/owner/dashboard/tournament-winner/${tournamentId}`
+    );
+  },
 };
 
 export default ownerDashboardApi;

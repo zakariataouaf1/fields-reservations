@@ -29,6 +29,12 @@ import PitchSettings from "../components/owner-dashboard/PitchSettings";
 import UpcomingMatches from "../components/owner-dashboard/UpcomingMatches";
 import CompletedMatches from "../components/owner-dashboard/CompletedMatches";
 import PendingMatches from "../components/owner-dashboard/PendingMatches";
+import CreateTournament from "../components/owner-dashboard/CreateTournament";
+import GroupStage from "../components/owner-dashboard/GroupStage";
+import StorePlayersData from "../components/owner-dashboard/StorePlayersStatsData";
+import TournamentDataLayout from "../layouts/TournamentDataLayout";
+import EliminationStage from "../components/owner-dashboard/EliminationStage";
+import TournamentWinner from "../components/owner-dashboard/TournamentWinner";
 
 export const router = createBrowserRouter([
   {
@@ -77,6 +83,25 @@ export const router = createBrowserRouter([
       {
         path: "/owner-dashboard/pending-matches/",
         element: <PendingMatches />,
+      },
+      {
+        path: "/owner-dashboard/create-tournament/",
+        element: <CreateTournament />,
+      },
+      {
+        path: "/owner-dashboard/tournaments/:tournamentId",
+        element: <TournamentDataLayout />,
+        children: [
+          { index: true, element: <GroupStage /> },
+          { path: "elimination-stage", element: <EliminationStage /> },
+          { path: "winner", element: <TournamentWinner /> },
+          /* { path: "players-stats", element: <PlayerTournamentStats /> },
+          { path: "winner", element: <TournamentWinner /> },  */
+        ],
+      },
+      {
+        path: "/owner-dashboard/tournaments/:tournamentId/players-stats-store/",
+        element: <StorePlayersData />,
       },
     ],
   },
