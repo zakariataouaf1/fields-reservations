@@ -170,7 +170,7 @@ export default function OwnerLayout() {
                 className="w-full flex items-center justify-between px-4 py-3 text-left rounded-lg font-medium transition-all duration-200 text-gray-700 hover:bg-gray-100 hover:text-gray-900"
               >
                 <div className="flex items-center space-x-3">
-                  <TestTube size={20} className="text-gray-500" />
+                  <Trophy size={20} className="text-gray-500" />
                   <span className="text-sm">Manage Tournaments</span>
                 </div>
                 <div className="transition-transform duration-200">

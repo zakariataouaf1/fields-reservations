@@ -17,6 +17,7 @@ const GroupStage = () => {
           tournamentId
         );
         setGroups(response.data.groups);
+
         setActiveGroup(Object.keys(response.data.groups)[0] || null);
         setLoading(false);
       } catch (err) {

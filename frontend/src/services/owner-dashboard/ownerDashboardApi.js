@@ -17,12 +17,16 @@ const ownerDashboardApi = {
       },
     });
   },
+  getTournamentDetails: async (tournamentId) => {
+    return await axiosClient.get(
+      `/owner/dashboard/tournaments/${tournamentId}`
+    );
+  },
+  getAllTournaments: async () => {
+    return await axiosClient.get("/owner/dashboard/tournaments");
+  },
   storeTournament: async (data) => {
-    return await axiosClient.post("/owner/dashboard/tournament/create", data, {
-      headers: {
-        "Content-Type": "multipart/form-data",
-      },
-    });
+    return await axiosClient.post("/owner/dashboard/tournament/create", data);
   },
   getGroupStageData: async (tournamentId) => {
     return await axiosClient.get(
@@ -62,6 +66,19 @@ const ownerDashboardApi = {
   getTournamentWinner(tournamentId) {
     return axiosClient.get(
       `/owner/dashboard/tournament-winner/${tournamentId}`
+    );
+  },
+
+  getTournamentPlayers: async (tournamentId, params = {}) => {
+    return await axiosClient.get(
+      `/owner/dashboard/tournament-players/${tournamentId}`,
+      { params }
+    );
+  },
+  storePlayerStats: async (data) => {
+    return await axiosClient.post(
+      "/owner/dashboard/tournament-player-stats/store",
+      data
     );
   },
 };

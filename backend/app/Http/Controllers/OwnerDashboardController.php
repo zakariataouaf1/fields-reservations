@@ -613,6 +613,61 @@ class OwnerDashboardController extends Controller
         return response()->json(['message' => 'Group stage data stored successfully']);
     }
 
+    public function getTournament($tournamentId)
+    {
+        try {
+            $tournament = Tournament::findOrFail($tournamentId);
+            return response()->json([
+                'data' => [
+                    'id' => $tournament->id,
+                    'has_group_stage' => $tournament->has_group_stage,
+
+                ],
+                'message' => 'Tournament details fetched successfully',
+            ], 200);
+        } catch (\Exception $e) {
+            \Log::info("Failed to fetch tournament details: {$e->getMessage()}", [
+                'tournament_id' => $tournamentId,
+            ]);
+            return response()->json([
+                'message' => 'Failed to fetch tournament details: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function getAllTournaments(Request $request)
+    {
+        try {
+            $tournaments = Tournament::select([
+                'id',
+                'name',
+                'status',
+                'max_teams',
+                'has_group_stage'
+            ])->get();
+
+            \Log::info('Fetched all tournaments', ['count' => $tournaments->count()]);
+
+            return response()->json([
+                'data' => $tournaments->map(function ($tournament) {
+                    return [
+                        'id' => $tournament->id,
+                        'name' => $tournament->name,
+                        'status' => $tournament->status,
+                        'max_teams' => $tournament->max_teams,
+                        'has_group_stage' => (bool) $tournament->has_group_stage,
+                    ];
+                })->toArray(),
+                'message' => 'Tournaments fetched successfully',
+            ], 200);
+        } catch (\Exception $e) {
+            \Log::error("Failed to fetch tournaments: {$e->getMessage()}");
+            return response()->json([
+                'message' => 'Failed to fetch tournaments: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
 
     public function generateBrackets(Request $request)
     {
@@ -1494,6 +1549,241 @@ class OwnerDashboardController extends Controller
             ]);
             return response()->json([
                 'message' => 'Failed to retrieve tournament winner: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+    public function getTournamentPlayers(Request $request, $tournamentId)
+    {
+        try {
+            $user = Auth::user();
+            $roundType = $request->query('round_type', null);
+
+            if (!$tournamentId || !is_numeric($tournamentId)) {
+                Log::error("Invalid tournament ID provided for players", ['tournamentId' => $tournamentId]);
+                return response()->json(['message' => 'The tournament id field is required.'], 422);
+            }
+
+            $tournament = Tournament::where('id', $tournamentId)
+                ->where('owner_id', $user->id)
+                ->first();
+
+            if (!$tournament) {
+                Log::error("Tournament not found or not owned by user", [
+                    'tournamentId' => $tournamentId,
+                    'userId' => $user->id,
+                ]);
+                return response()->json(['message' => 'Tournament not found or unauthorized'], 404);
+            }
+
+            // Base query for players
+            $query = DB::table('tournament_team_players')
+                ->join('tournament_teams', 'tournament_team_players.team_id', '=', 'tournament_teams.id')
+                ->join('users', 'tournament_team_players.player_id', '=', 'users.id');
+
+            if (!$roundType || $roundType === 'group_stage') {
+                // For default or group_stage, show total stats per player
+                $query->leftJoin('tournament_stats', 'tournament_team_players.player_id', '=', 'tournament_stats.player_id')
+                    ->where('tournament_teams.tournament_id', $tournamentId)
+                    ->groupBy(
+                        'tournament_team_players.player_id',
+                        'tournament_team_players.team_id',
+                        'tournament_teams.team_name',
+                        'users.first_name',
+                        'users.last_name',
+                        'users.username',
+                        'users.photo'
+                    )
+                    ->select(
+                        'tournament_teams.team_name as team',
+                        'tournament_team_players.player_id',
+                        DB::raw('CONCAT(users.first_name, " ", users.last_name) as player_name'),
+                        'users.username',
+                        'users.photo',
+                        DB::raw('COALESCE(SUM(tournament_stats.goals), 0) as goals'),
+                        DB::raw('COALESCE(SUM(tournament_stats.assists), 0) as assists'),
+                        DB::raw('COALESCE(SUM(tournament_stats.yellow_cards), 0) as yellow_cards'),
+                        DB::raw('COALESCE(SUM(tournament_stats.red_cards), 0) as red_cards')
+                    )
+                    ->orderBy('tournament_teams.team_name')
+                    ->orderBy('player_name');
+            } else {
+                // For knockout rounds, show players per match
+                $query->join('tournament_matches', function ($join) use ($tournamentId, $roundType) {
+                    $join->where('tournament_matches.tournament_id', $tournamentId)
+                        ->where(function ($query) {
+                            $query->where('tournament_matches.team_a_id', '=', DB::raw('tournament_teams.id'))
+                                ->orWhere('tournament_matches.team_b_id', '=', DB::raw('tournament_teams.id'));
+                        })
+                        ->whereIn('tournament_matches.round_id', function ($subQuery) use ($roundType) {
+                            $subQuery->select('id')
+                                ->from('tournament_rounds')
+                                ->where('round_type', $roundType)
+                                ->where('tournament_id', DB::raw('tournament_matches.tournament_id'));
+                        });
+                })
+                    ->leftJoin('tournament_stats', 'tournament_team_players.player_id', '=', 'tournament_stats.player_id')
+                    ->groupBy(
+                        'tournament_team_players.player_id',
+                        'tournament_team_players.team_id',
+                        'tournament_teams.team_name',
+                        'users.first_name',
+                        'users.last_name',
+                        'users.username',
+                        'users.photo',
+                        'tournament_matches.id'
+                    )
+                    ->select(
+                        'tournament_teams.team_name as team',
+                        'tournament_team_players.player_id',
+                        DB::raw('CONCAT(users.first_name, " ", users.last_name) as player_name'),
+                        'users.username',
+                        'users.photo',
+                        'tournament_matches.id as match_id',
+                        DB::raw('COALESCE(SUM(tournament_stats.goals), 0) as goals'),
+                        DB::raw('COALESCE(SUM(tournament_stats.assists), 0) as assists'),
+                        DB::raw('COALESCE(SUM(tournament_stats.yellow_cards), 0) as yellow_cards'),
+                        DB::raw('COALESCE(SUM(tournament_stats.red_cards), 0) as red_cards')
+                    )
+                    ->whereIn('tournament_team_players.team_id', function ($subQuery) use ($tournamentId, $roundType) {
+                        $subQuery->select('team_a_id')
+                            ->from('tournament_matches')
+                            ->where('tournament_id', $tournamentId)
+                            ->whereIn('round_id', function ($q) use ($roundType) {
+                                $q->select('id')
+                                    ->from('tournament_rounds')
+                                    ->where('round_type', $roundType)
+                                    ->where('tournament_id', DB::raw('tournament_matches.tournament_id'));
+                            })
+                            ->union(
+                                DB::table('tournament_matches')
+                                    ->select('team_b_id')
+                                    ->where('tournament_id', $tournamentId)
+                                    ->whereIn('round_id', function ($q) use ($roundType) {
+                                        $q->select('id')
+                                            ->from('tournament_rounds')
+                                            ->where('round_type', $roundType)
+                                            ->where('tournament_id', DB::raw('tournament_matches.tournament_id'));
+                                    })
+                            );
+                    })
+                    ->orderBy('tournament_teams.team_name')
+                    ->orderBy('player_name')
+                    ->orderBy('tournament_matches.id', 'asc');
+            }
+
+            // Log query for debugging
+            $sql = $query->toSql();
+            $bindings = $query->getBindings();
+            Log::debug("Executing getTournamentPlayers query", [
+                'sql' => $sql,
+                'bindings' => $bindings,
+                'tournament_id' => $tournamentId,
+                'round_type' => $roundType,
+            ]);
+
+            $players = $query->get();
+
+            // Log player count and sample data
+            Log::debug("Players retrieved", [
+                'count' => $players->count(),
+                'tournament_id' => $tournamentId,
+                'round_type' => $roundType,
+                'sample' => $players->take(5)->toArray(),
+            ]);
+
+            // Get available round types for the dropdown
+            $roundTypes = TournamentRound::where('tournament_id', $tournamentId)
+                ->pluck('round_type')
+                ->map(function ($type) {
+                    return [
+                        'value' => $type,
+                        'label' => str_replace('_', ' ', ucwords($type))
+                    ];
+                })
+                ->values()
+                ->toArray();
+
+            return response()->json([
+                'players' => $players,
+                'round_types' => $roundTypes,
+                'matchdays' => [] // No matchdays since stats are tournament-wide
+            ], 200);
+        } catch (\Exception $e) {
+            Log::error("Failed to retrieve tournament players: {$e->getMessage()}", [
+                'tournament_id' => $tournamentId,
+                'round_type' => $roundType,
+            ]);
+            return response()->json([
+                'message' => 'Failed to retrieve tournament players: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function storePlayerStats(Request $request)
+    {
+        try {
+            $request->validate([
+                'tournament_id' => 'required|exists:tournaments,id',
+                'player_id' => 'required|exists:users,id',
+                'goals' => 'required|integer|min:0',
+                'assists' => 'required|integer|min:0',
+            ]);
+
+            $user = Auth::user();
+            $tournamentId = $request->tournament_id;
+
+            $tournament = Tournament::where('id', $tournamentId)
+                ->where('owner_id', $user->id)
+                ->first();
+
+            if (!$tournament) {
+                Log::error("Tournament not found or not owned by user", [
+                    'tournamentId' => $tournamentId,
+                    'userId' => $user->id,
+                ]);
+                return response()->json(['message' => 'Tournament not found or unauthorized'], 404);
+            }
+
+            // Verify player is in a team for the tournament
+            $playerInTournament = DB::table('tournament_team_players')
+                ->join('tournament_teams', 'tournament_team_players.team_id', '=', 'tournament_teams.id')
+                ->where('tournament_teams.tournament_id', $tournamentId)
+                ->where('tournament_team_players.player_id', $request->player_id)
+                ->exists();
+
+            if (!$playerInTournament) {
+                Log::error("Player not in tournament teams", [
+                    'player_id' => $request->player_id,
+                    'tournament_id' => $tournamentId,
+                ]);
+                return response()->json(['message' => 'Player not found in tournament teams'], 404);
+            }
+
+            DB::beginTransaction();
+
+            \App\Models\TournamentStat::updateOrCreate(
+                [
+                    'player_id' => $request->player_id,
+                ],
+                [
+                    'goals' => $request->goals,
+                    'assists' => $request->assists,
+                    'yellow_cards' => $request->yellow_cards,
+                    'red_cards' => $request->red_cards,
+                ]
+            );
+
+            DB::commit();
+
+            return response()->json(['message' => 'Player stats updated successfully'], 200);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error("Failed to store player stats: {$e->getMessage()}", [
+                'tournament_id' => $request->tournament_id,
+                'player_id' => $request->player_id,
+            ]);
+            return response()->json([
+                'message' => 'Failed to store player stats: ' . $e->getMessage(),
             ], 500);
         }
     }

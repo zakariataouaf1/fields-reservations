@@ -16,7 +16,6 @@ use Illuminate\Foundation\Queue\Queueable;
 
 class UpdateTournamentStatus
 {
-
     public function __construct()
     {
         //
@@ -141,24 +140,35 @@ class UpdateTournamentStatus
 
             $matchday = 1;
             $teamCount = count($groupTeams);
+            $baseDate = Carbon::parse($tournament->tournament_start);
+
             for ($i = 0; $i < $teamCount - 1; $i++) {
+                // Set match date for this matchday (increment by 3 days per matchday)
+                $matchDate = $baseDate->copy()->addDays(($matchday - 1) * 3);
+
                 for ($j = $i + 1; $j < $teamCount; $j++) {
                     TournamentGroupMatchSchedule::create([
                         'group_id' => $group->id,
                         'team_a_id' => $groupTeams[$i],
                         'team_b_id' => $groupTeams[$j],
                         'matchday' => $matchday,
+                        'match_date' => $matchDate,
                     ]);
                 }
                 $matchday++;
             }
         }
 
-        \Log::info("Group stage created for tournament {$tournament->id} with {$numGroups} groups and standings initialized");
+        \Log::info("Group stage created for tournament {$tournament->id} with {$numGroups} groups, standings, and match schedules with dates initialized");
     }
 
-    private function createEliminationRounds(Tournament $tournament)
+    private function createEliminationRounds(Tournament $tournament): void
     {
+        if ($tournament->has_group_stage) {
+            \Log::info("Skipping elimination rounds for tournament {$tournament->id} as it has group stage");
+            return;
+        }
+
         $teams = TournamentTeam::where('tournament_id', $tournament->id)
             ->where('status', 'pending')
             ->inRandomOrder()
@@ -176,8 +186,21 @@ class UpdateTournamentStatus
             4 => 'semi_final',
             2 => 'final',
         ];
-        $teamsRequired = min(array_keys($rounds), fn($num) => $num >= $numTeams);
-        $roundType = $rounds[$teamsRequired] ?? 'quarter_final';
+
+        // Find the appropriate round type based on number of teams
+        $teamsRequired = null;
+        foreach ($rounds as $num => $type) {
+            if ($numTeams >= $num) {
+                $teamsRequired = $num;
+                $roundType = $type;
+                break;
+            }
+        }
+
+        if (!$teamsRequired) {
+            \Log::warning("Not enough teams for a valid elimination round in tournament {$tournament->id}: {$numTeams} teams found");
+            return;
+        }
 
         $round = TournamentRound::create([
             'tournament_id' => $tournament->id,
@@ -189,6 +212,11 @@ class UpdateTournamentStatus
         ]);
 
         $matchNumber = 1;
+        $baseDate = Carbon::parse($tournament->tournament_start);
+        $matchDate = $baseDate->copy()->startOfDay()->addHours(14); // Set to 2 PM on tournament start date
+
+        // Create matches based on number of teams
+        $numMatches = $numTeams / 2; // 8 matches for 16 teams, 4 matches for 8 teams
         for ($i = 0; $i < $numTeams; $i += 2) {
             if ($i + 1 < $numTeams) {
                 TournamentMatch::create([
@@ -197,7 +225,7 @@ class UpdateTournamentStatus
                     'team_a_id' => $teams[$i]->id,
                     'team_b_id' => $teams[$i + 1]->id,
                     'pitch_id' => $tournament->pitch_id,
-                    'match_datetime' => $tournament->tournament_start,
+                    'match_datetime' => $matchDate,
                     'status' => 'scheduled',
                     'match_number_in_round' => $matchNumber,
                     'bracket_position' => $matchNumber,
@@ -206,6 +234,6 @@ class UpdateTournamentStatus
             }
         }
 
-        \Log::info("Elimination round {$roundType} created for tournament {$tournament->id} with {$numTeams} teams");
+        \Log::info("Elimination round {$roundType} created for tournament {$tournament->id} with {$numTeams} teams and {$numMatches} matches scheduled on {$matchDate->toDateString()}");
     }
 }

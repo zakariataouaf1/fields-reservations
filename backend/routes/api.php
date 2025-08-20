@@ -41,6 +41,8 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/owner/dashboard', [OwnerDashboardController::class, 'getOwnerData']);
     Route::put('/owner/dashboard/{pitchId}/update', [PitchController::class, 'update']);
     Route::post('/owner/dashboard/stats/store', [OwnerDashboardController::class, 'storeMatchStats']);
+    Route::get('/owner/dashboard/tournaments/', [OwnerDashboardController::class, 'getAllTournaments']);
+    Route::get('/owner/dashboard/tournaments/{tournamentId}', [OwnerDashboardController::class, 'getTournament']);
     Route::post('/owner/dashboard/tournament/create', [OwnerDashboardController::class, 'createTournament']);
     Route::get('/owner/dashboard/group-stage/{tournamentId}', [OwnerDashboardController::class, 'getGroupStageData']);
     Route::post('/owner/dashboard/group-stage/store', [OwnerDashboardController::class, 'storeGroupStageData']);
@@ -50,6 +52,8 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/owner/dashboard/elimination-round/next/{tournamentId}', [OwnerDashboardController::class, 'generateNextEliminationRoundEndpoint']);
     Route::post('/owner/dashboard/elimination-round/reset/{tournamentId}/{roundId}', [OwnerDashboardController::class, 'resetEliminationRound']);
     Route::get('/owner/dashboard/tournament-winner/{tournamentId}', [OwnerDashboardController::class, 'getTournamentWinner']);
+    Route::get('/owner/dashboard/tournament-players/{tournamentId}', [OwnerDashboardController::class, 'getTournamentPlayers']);
+    Route::post('/owner/dashboard/tournament-player-stats/store', [OwnerDashboardController::class, 'storePlayerStats']);
 });
 
 require __DIR__ . '/auth.php';

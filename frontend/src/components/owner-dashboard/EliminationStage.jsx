@@ -345,18 +345,26 @@ const EliminationStage = () => {
 
   const generateBracketStructure = () => {
     const bracketRounds = [];
-    const roundTypes = ["quarter_final", "semi_final", "final"];
-    const roundNames = ["Quarter Finals", "Semi Finals", "Final"];
+    const roundTypes = ["round_of_16", "quarter_final", "semi_final", "final"];
+    const roundNames = [
+      "Round of 16",
+      "Quarter Finals",
+      "Semi Finals",
+      "Final",
+    ];
 
-    // Get existing round types from API data
-    const existingRoundTypes = rounds.map((round) => round.round_type);
+    // Initialize all rounds with placeholders
+    const expectedRounds = roundTypes.map((type, index) => ({
+      title: roundNames[index],
+      round_type: type,
+      seeds: [],
+    }));
 
-    // Process existing rounds from API data
+    // Fill in existing rounds from API data
     rounds.forEach((round) => {
-      bracketRounds.push({
-        title:
-          round.round_name || roundNames[roundTypes.indexOf(round.round_type)],
-        seeds: round.matches.map((match) => ({
+      const roundIndex = roundTypes.indexOf(round.round_type);
+      if (roundIndex !== -1) {
+        expectedRounds[roundIndex].seeds = round.matches.map((match) => ({
           id: match.id,
           date: new Date(match.match_datetime).toDateString(),
           teams: [
@@ -365,40 +373,27 @@ const EliminationStage = () => {
           ],
           team_a_score: match.team_a_score,
           team_b_score: match.team_b_score,
-          isEmpty: false, // Real matches from API are never empty
-        })),
-      });
+          isEmpty: false,
+        }));
+      }
     });
 
-    // Add placeholder rounds for stages that don't exist yet
-    const lastExistingRoundIndex =
-      rounds.length > 0
-        ? roundTypes.indexOf(rounds[rounds.length - 1].round_type)
-        : -1;
-
-    // Add remaining stages as placeholders
-    for (let i = lastExistingRoundIndex + 1; i < roundTypes.length; i++) {
-      const previousRound = i === 0 ? null : bracketRounds[i - 1] || null;
-      const expectedMatches = previousRound
-        ? Math.ceil(previousRound.seeds.length / 2)
-        : i === 0
-        ? 4
-        : i === 1
-        ? 2
-        : 1; // Default: 4 for quarters, 2 for semis, 1 for final
-
-      bracketRounds.push({
-        title: roundNames[i],
-        seeds: Array.from({ length: expectedMatches }, (_, j) => ({
-          id: `placeholder-${roundTypes[i]}-${j}`,
+    // Add placeholder seeds for rounds without matches
+    expectedRounds.forEach((round, index) => {
+      if (round.seeds.length === 0) {
+        const expectedMatches =
+          index === 0 ? 8 : index === 1 ? 4 : index === 2 ? 2 : 1; // 8 for round of 16, 4 for quarters, 2 for semis, 1 for final
+        round.seeds = Array.from({ length: expectedMatches }, (_, j) => ({
+          id: `placeholder-${roundTypes[index]}-${j}`,
           date: new Date().toDateString(),
           teams: [{ name: "TBD" }, { name: "TBD" }],
           team_a_score: "",
           team_b_score: "",
           isEmpty: true,
-        })),
-      });
-    }
+        }));
+      }
+      bracketRounds.push(round);
+    });
 
     return bracketRounds;
   };

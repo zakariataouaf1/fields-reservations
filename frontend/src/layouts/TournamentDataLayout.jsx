@@ -1,9 +1,44 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useParams, useLocation } from "react-router-dom";
+import ownerDashboardApi from "../services/owner-dashboard/ownerDashboardApi";
 
 const TournamentDataLayout = () => {
   const { tournamentId } = useParams();
   const location = useLocation();
+  const [hasGroupStage, setHasGroupStage] = useState(null); // Initialize as null to wait for API
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const fetchTournamentDetails = async () => {
+      if (!tournamentId || isNaN(tournamentId)) {
+        setError("Invalid tournament ID");
+        setLoading(false);
+        console.error("Invalid tournamentId:", tournamentId);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        const response = await ownerDashboardApi.getTournamentDetails(
+          tournamentId
+        );
+        const groupStageStatus = response.data?.has_group_stage ?? false; // Default to false if undefined
+        setHasGroupStage(groupStageStatus);
+        console.log("API Response:", response.data); // Debug full response
+        console.log("has_group_stage fetched:", groupStageStatus); // Debug has_group_stage
+        setLoading(false);
+      } catch (error) {
+        setError(
+          error.response?.data?.message || "Failed to load tournament details"
+        );
+        console.error("API Error:", error.response?.data || error.message);
+        setLoading(false);
+      }
+    };
+
+    fetchTournamentDetails();
+  }, [tournamentId]);
 
   // Determine current stage based on pathname
   const getCurrentStage = () => {
@@ -16,7 +51,8 @@ const TournamentDataLayout = () => {
   const currentStage = getCurrentStage();
 
   const Timeline = () => {
-    const stages = [
+    // Define all possible stages
+    const allStages = [
       {
         id: "group-stage",
         label: "Group Stage",
@@ -36,6 +72,12 @@ const TournamentDataLayout = () => {
         path: `/owner-dashboard/tournaments/${tournamentId}/winner`,
       },
     ];
+
+    // Filter stages based on hasGroupStage
+    const stages =
+      hasGroupStage === false
+        ? allStages.filter((stage) => stage.id !== "group-stage")
+        : allStages;
 
     const getStageStatus = (stageId) => {
       if (stageId === "group-stage") {
@@ -109,38 +151,40 @@ const TournamentDataLayout = () => {
         {/* Timeline */}
         <Timeline />
 
-        {/* Navigation for Group Stage and Player Stats */}
-        <div className="bg-white rounded-lg shadow-lg p-4 mb-8">
-          <div className="flex justify-center">
-            <div className="flex space-x-4">
-              <NavLink
-                to={`/owner-dashboard/tournaments/${tournamentId}`}
-                end
-                className={({ isActive }) =>
-                  `px-6 py-3 rounded-lg font-medium transition-all duration-200 ${
-                    isActive
-                      ? "bg-emerald-600 text-white shadow-md"
-                      : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                  }`
-                }
-              >
-                Group Stage
-              </NavLink>
-              <NavLink
-                to={`/owner-dashboard/tournaments/${tournamentId}/players-stats`}
-                className={({ isActive }) =>
-                  `px-6 py-3 rounded-lg font-medium transition-all duration-200 ${
-                    isActive
-                      ? "bg-emerald-600 text-white shadow-md"
-                      : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                  }`
-                }
-              >
-                Player Stats
-              </NavLink>
+        {/* Navigation for Group Stage and Player Stats - Only show if hasGroupStage is true */}
+        {hasGroupStage && (
+          <div className="bg-white rounded-lg shadow-lg p-4 mb-8">
+            <div className="flex justify-center">
+              <div className="flex space-x-4">
+                <NavLink
+                  to={`/owner-dashboard/tournaments/${tournamentId}`}
+                  end
+                  className={({ isActive }) =>
+                    `px-6 py-3 rounded-lg font-medium transition-all duration-200 ${
+                      isActive
+                        ? "bg-emerald-600 text-white shadow-md"
+                        : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
+                    }`
+                  }
+                >
+                  Group Stage
+                </NavLink>
+                <NavLink
+                  to={`/owner-dashboard/tournaments/${tournamentId}/players-stats`}
+                  className={({ isActive }) =>
+                    `px-6 py-3 rounded-lg font-medium transition-all duration-200 ${
+                      isActive
+                        ? "bg-emerald-600 text-white shadow-md"
+                        : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
+                    }`
+                  }
+                >
+                  Player Stats
+                </NavLink>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Content from child routes */}
         <Outlet />

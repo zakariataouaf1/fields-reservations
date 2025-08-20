@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class TournamentGroupMatchSchedule extends Model
 {
-    public $fillable = ['group_id', 'team_a_id', 'team_b_id', 'matchday'];
+    public $fillable = ['group_id', 'team_a_id', 'team_b_id', 'matchday', 'match_date'];
     public $table = "tournament_group_match_schedule";
 
     public function group()
