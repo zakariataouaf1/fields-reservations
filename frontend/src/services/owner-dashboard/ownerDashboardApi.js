@@ -81,6 +81,20 @@ const ownerDashboardApi = {
       data
     );
   },
+  getTournamentTeamsAndPlayers: async (tournamentId) => {
+    return await axiosClient.get(
+      `/owner/dashboard/tournament-teams-players/${tournamentId}`
+    );
+  },
+  storeTournamentTeamsAndPlayers: async (data) => {
+    return await axiosClient.post(
+      "/owner/dashboard/tournament-teams-players/store",
+      data
+    );
+  },
+  removePlayerFromTeam: async (data) => {
+    return axiosClient.post("/owner/dashboard/remove-player-from-team", data);
+  },
 };
 
 export default ownerDashboardApi;

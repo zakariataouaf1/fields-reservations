@@ -37,6 +37,7 @@ import EliminationStage from "../components/owner-dashboard/EliminationStage";
 import TournamentWinner from "../components/owner-dashboard/TournamentWinner";
 import PlayerTournamentStats from "../components/owner-dashboard/PlayerTournamentStats";
 import TournamentsPage from "../components/owner-dashboard/TournamentsPage";
+import AddTeamsTournament from "../components/owner-dashboard/AddTeamsTournament";
 
 export const router = createBrowserRouter([
   {
@@ -93,6 +94,10 @@ export const router = createBrowserRouter([
       {
         path: "/owner-dashboard/tournaments",
         element: <TournamentsPage />,
+      },
+      {
+        path: "/owner-dashboard/tournaments/:tournamentId/add-teams",
+        element: <AddTeamsTournament />,
       },
       {
         path: "/owner-dashboard/tournaments/:tournamentId",

@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { NavLink, Outlet, useParams, useLocation } from "react-router-dom";
+import {
+  NavLink,
+  Outlet,
+  useParams,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import ownerDashboardApi from "../services/owner-dashboard/ownerDashboardApi";
 
 const TournamentDataLayout = () => {
   const { tournamentId } = useParams();
   const location = useLocation();
-  const [hasGroupStage, setHasGroupStage] = useState(null); // Initialize as null to wait for API
+  const navigate = useNavigate();
+  const [hasGroupStage, setHasGroupStage] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -23,10 +30,14 @@ const TournamentDataLayout = () => {
         const response = await ownerDashboardApi.getTournamentDetails(
           tournamentId
         );
-        const groupStageStatus = response.data?.has_group_stage ?? false; // Default to false if undefined
+        const groupStageStatus = response.data?.data?.has_group_stage ?? false;
+        console.log("API Response:", response.data);
+        console.log(
+          "Extracted has_group_stage:",
+          response.data?.data?.has_group_stage
+        );
+        console.log("Final groupStageStatus:", groupStageStatus);
         setHasGroupStage(groupStageStatus);
-        console.log("API Response:", response.data); // Debug full response
-        console.log("has_group_stage fetched:", groupStageStatus); // Debug has_group_stage
         setLoading(false);
       } catch (error) {
         setError(
@@ -40,11 +51,24 @@ const TournamentDataLayout = () => {
     fetchTournamentDetails();
   }, [tournamentId]);
 
+  // Redirect to elimination stage if hasGroupStage is false and on base tournament route
+  useEffect(() => {
+    if (
+      hasGroupStage === false &&
+      location.pathname === `/owner-dashboard/tournaments/${tournamentId}`
+    ) {
+      navigate(
+        `/owner-dashboard/tournaments/${tournamentId}/elimination-stage`
+      );
+    }
+  }, [hasGroupStage, location.pathname, tournamentId, navigate]);
+
   // Determine current stage based on pathname
   const getCurrentStage = () => {
     const path = location.pathname;
     if (path.includes("elimination-stage")) return "eliminations";
     if (path.includes("winner")) return "winner";
+    if (path.includes("players-stats")) return "group-stage";
     return "group-stage";
   };
 
@@ -78,6 +102,13 @@ const TournamentDataLayout = () => {
       hasGroupStage === false
         ? allStages.filter((stage) => stage.id !== "group-stage")
         : allStages;
+
+    console.log(
+      "Timeline - hasGroupStage:",
+      hasGroupStage,
+      "stages:",
+      stages.map((s) => s.id)
+    );
 
     const getStageStatus = (stageId) => {
       if (stageId === "group-stage") {
@@ -151,8 +182,14 @@ const TournamentDataLayout = () => {
         {/* Timeline */}
         <Timeline />
 
-        {/* Navigation for Group Stage and Player Stats - Only show if hasGroupStage is true */}
-        {hasGroupStage && (
+        {/* Navigation for Group Stage and Player Stats - Show if hasGroupStage is true or null (loading) */}
+        {console.log(
+          "hasGroupStage value:",
+          hasGroupStage,
+          "type:",
+          typeof hasGroupStage
+        )}
+        {hasGroupStage !== false && (
           <div className="bg-white rounded-lg shadow-lg p-4 mb-8">
             <div className="flex justify-center">
               <div className="flex space-x-4">

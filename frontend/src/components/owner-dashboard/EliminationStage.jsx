@@ -28,7 +28,6 @@ const EliminationStage = () => {
         const response = await ownerDashboardApi.getEliminationStageData(
           tournamentId
         );
-        console.log("API Response:", response);
         const data = Array.isArray(response.data?.data)
           ? response.data.data
           : [];
@@ -40,7 +39,7 @@ const EliminationStage = () => {
           error.response?.data?.message ||
             "Failed to load elimination stage data"
         );
-
+        console.error("API Error:", error.response?.data || error.message);
         setLoading(false);
       }
     };
@@ -48,7 +47,6 @@ const EliminationStage = () => {
     fetchEliminationData();
   }, [tournamentId]);
 
-  // Modified updateMatchScore to only update the specific match, not refetch all data
   const updateMatchScore = async (matchId, teamAScore, teamBScore) => {
     try {
       console.log(`Updating match ${matchId}: ${teamAScore} - ${teamBScore}`);
@@ -57,7 +55,6 @@ const EliminationStage = () => {
         team_b_score: parseInt(teamBScore, 10),
       });
 
-      // Update only the specific match in state instead of refetching all data
       setRounds((prevRounds) => {
         return prevRounds.map((round) => ({
           ...round,
@@ -95,7 +92,6 @@ const EliminationStage = () => {
       console.log(`Generating next round for tournamentId: ${tournamentId}`);
       await ownerDashboardApi.generateNextEliminationRound(tournamentId);
 
-      // Only refetch data after explicitly generating next round
       const response = await ownerDashboardApi.getEliminationStageData(
         tournamentId
       );
@@ -120,7 +116,6 @@ const EliminationStage = () => {
         }
       );
     }
-
     setIsGenerating(false);
   };
 
@@ -132,7 +127,6 @@ const EliminationStage = () => {
       return;
     }
 
-    // Prevent resetting an earlier round if later rounds exist
     if (roundIndex < rounds.length - 1) {
       setError("Cannot reset this stage until later stages are reset");
       return;
@@ -175,10 +169,8 @@ const EliminationStage = () => {
     const [teamBScore, setTeamBScore] = useState(
       seed.team_b_score != null ? seed.team_b_score : ""
     );
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
-    const [isSubmitting, setIsSubmitting] = useState(false); // Local state for each seed
-
-    // Update local state when seed data changes
     useEffect(() => {
       setTeamAScore(seed.team_a_score != null ? seed.team_a_score : "");
       setTeamBScore(seed.team_b_score != null ? seed.team_b_score : "");
@@ -189,14 +181,14 @@ const EliminationStage = () => {
         return;
       }
 
-      setIsSubmitting(true); // Set submitting for this seed only
+      setIsSubmitting(true);
       try {
         await updateMatchScore(seed.id, teamAScore, teamBScore);
         console.log(`Match ${seed.id} saved successfully`);
       } catch (error) {
         console.error(`Failed to save match ${seed.id}:`, error);
       } finally {
-        setIsSubmitting(false); // Reset submitting for this seed
+        setIsSubmitting(false);
       }
     };
 
@@ -353,7 +345,7 @@ const EliminationStage = () => {
       "Final",
     ];
 
-    // Initialize all rounds with placeholders
+    // Initialize all possible rounds
     const expectedRounds = roundTypes.map((type, index) => ({
       title: roundNames[index],
       round_type: type,
@@ -378,27 +370,34 @@ const EliminationStage = () => {
       }
     });
 
-    // Add placeholder seeds for rounds without matches
+    // Add placeholder seeds for future rounds only
+    const currentRoundIndex =
+      rounds.length > 0
+        ? roundTypes.indexOf(rounds[rounds.length - 1].round_type)
+        : -1;
     expectedRounds.forEach((round, index) => {
-      if (round.seeds.length === 0) {
-        const expectedMatches =
-          index === 0 ? 8 : index === 1 ? 4 : index === 2 ? 2 : 1; // 8 for round of 16, 4 for quarters, 2 for semis, 1 for final
-        round.seeds = Array.from({ length: expectedMatches }, (_, j) => ({
-          id: `placeholder-${roundTypes[index]}-${j}`,
-          date: new Date().toDateString(),
-          teams: [{ name: "TBD" }, { name: "TBD" }],
-          team_a_score: "",
-          team_b_score: "",
-          isEmpty: true,
-        }));
+      // Include rounds with matches or future rounds
+      if (round.seeds.length > 0 || index >= currentRoundIndex) {
+        if (round.seeds.length === 0 && index >= currentRoundIndex) {
+          const expectedMatches =
+            index === 0 ? 8 : index === 1 ? 4 : index === 2 ? 2 : 1;
+          round.seeds = Array.from({ length: expectedMatches }, (_, j) => ({
+            id: `placeholder-${roundTypes[index]}-${j}`,
+            date: new Date().toDateString(),
+            teams: [{ name: "TBD" }, { name: "TBD" }],
+            team_a_score: "",
+            team_b_score: "",
+            isEmpty: true,
+          }));
+        }
+        bracketRounds.push(round);
       }
-      bracketRounds.push(round);
     });
 
+    console.log("Bracket Rounds:", bracketRounds);
     return bracketRounds;
   };
 
-  // Modified to check current round matches only
   const allMatchesCompleted = () => {
     if (!rounds.length) return false;
     const currentRound = rounds[rounds.length - 1];
@@ -407,7 +406,6 @@ const EliminationStage = () => {
     );
   };
 
-  // Check if we can generate next round (not at final stage)
   const canGenerateNextRound = () => {
     if (!rounds.length) return false;
     const currentRound = rounds[rounds.length - 1];
@@ -482,7 +480,7 @@ const EliminationStage = () => {
                   alignItems: "center",
                   gap: "4px",
                   padding: "4px 8px",
-                  background: isReseting == "true" ? "gray" : "#fde68a",
+                  background: isReseting ? "gray" : "#fde68a",
                   color: "#6b7280",
                   border: "1px solid #d1d5db",
                   borderRadius: "6px",
@@ -513,7 +511,6 @@ const EliminationStage = () => {
           bracketClassName="custom-bracket"
         />
 
-        {/* Generate Next Round button - only shows when all matches completed and not final */}
         {canGenerateNextRound() && (
           <div className="text-center mt-6">
             <button
@@ -521,17 +518,16 @@ const EliminationStage = () => {
               onClick={generateNextRound}
               style={{ display: "flex", margin: "auto" }}
               className={`px-6 py-3 rounded-lg text-sm font-semibold transition-colors shadow-md
-  ${
-    isGenerating
-      ? "bg-gray-400 text-white cursor-not-allowed"
-      : "bg-emerald-600 text-white hover:bg-emerald-700"
-  }
-`}
+                ${
+                  isGenerating
+                    ? "bg-gray-400 text-white cursor-not-allowed"
+                    : "bg-emerald-600 text-white hover:bg-emerald-700"
+                }`}
             >
               {isGenerating && (
                 <Loader2 className="mr-2 h-5 w-5 animate-spin" />
               )}
-              {isGenerating == false ? "Generate Next Round" : "Generating ..."}
+              {isGenerating ? "Generating ..." : "Generate Next Round"}
             </button>
           </div>
         )}
@@ -542,7 +538,6 @@ const EliminationStage = () => {
           🏆 Tournament Progress
         </h4>
 
-        {/* Tournament Flow Visualization */}
         <div className="mb-6">
           <div className="flex items-center justify-between mb-4">
             {[
@@ -592,7 +587,6 @@ const EliminationStage = () => {
                   key={stage}
                   className="flex flex-col items-center relative"
                 >
-                  {/* Stage Circle */}
                   <div
                     className={`w-12 h-12 rounded-full flex items-center justify-center text-sm font-bold border-2 transition-all duration-300 ${
                       isCompleted
@@ -604,8 +598,6 @@ const EliminationStage = () => {
                   >
                     {isCompleted ? "✓" : index + 1}
                   </div>
-
-                  {/* Stage Label */}
                   <span
                     className={`mt-2 text-xs font-medium text-center px-2 ${
                       isCompleted
@@ -617,8 +609,6 @@ const EliminationStage = () => {
                   >
                     {stage}
                   </span>
-
-                  {/* Connection Line */}
                   {index < 4 && (
                     <div
                       className={`absolute top-6 left-12 w-45 h-0.5 ${
@@ -632,9 +622,7 @@ const EliminationStage = () => {
           </div>
         </div>
 
-        {/* Detailed Stats Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          {/* Teams Remaining */}
           <div className="bg-gradient-to-br from-blue-50 to-blue-100 p-4 rounded-xl border border-blue-200">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-medium text-blue-700">
@@ -644,7 +632,9 @@ const EliminationStage = () => {
             </div>
             <div className="text-2xl font-bold text-blue-600">
               {rounds.length === 0
-                ? 8
+                ? 16
+                : rounds[rounds.length - 1].round_type === "round_of_16"
+                ? 16
                 : rounds[rounds.length - 1].round_type === "quarter_final"
                 ? 8
                 : rounds[rounds.length - 1].round_type === "semi_final"
@@ -665,7 +655,6 @@ const EliminationStage = () => {
             </div>
           </div>
 
-          {/* Current Round Progress */}
           <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 p-4 rounded-xl border border-emerald-200">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-medium text-emerald-700">
@@ -687,7 +676,6 @@ const EliminationStage = () => {
             </div>
           </div>
 
-          {/* Overall Tournament Progress */}
           <div className="bg-gradient-to-br from-purple-50 to-purple-100 p-4 rounded-xl border border-purple-200">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-medium text-purple-700">
@@ -719,7 +707,6 @@ const EliminationStage = () => {
             <div className="text-xs text-purple-500 mt-1">Overall progress</div>
           </div>
 
-          {/* Current Stage */}
           <div className="bg-gradient-to-br from-amber-50 to-amber-100 p-4 rounded-xl border border-amber-200">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-medium text-amber-700">
@@ -729,9 +716,11 @@ const EliminationStage = () => {
             </div>
             <div className="text-lg font-bold text-amber-600">
               {rounds.length === 0
-                ? "Groups"
+                ? "Round of 16"
                 : rounds[rounds.length - 1].round_name ||
-                  (rounds[rounds.length - 1].round_type === "quarter_final"
+                  (rounds[rounds.length - 1].round_type === "round_of_16"
+                    ? "Round of 16"
+                    : rounds[rounds.length - 1].round_type === "quarter_final"
                     ? "Quarters"
                     : rounds[rounds.length - 1].round_type === "semi_final"
                     ? "Semis"
@@ -751,7 +740,6 @@ const EliminationStage = () => {
           </div>
         </div>
 
-        {/* Progress Bar */}
         <div className="mb-4">
           <div className="flex justify-between text-sm text-gray-600 mb-2">
             <span>Tournament Completion</span>

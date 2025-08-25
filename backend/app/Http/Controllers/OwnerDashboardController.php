@@ -11,7 +11,10 @@ use App\Models\TournamentGroupTeam;
 use App\Models\TournamentMatch;
 use App\Models\TournamentRound;
 use App\Models\TournamentTeam;
+use App\Models\TournamentTeamPlayer;
+use App\Models\User;
 use Carbon\Carbon;
+use Dotenv\Exception\ValidationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -621,6 +624,8 @@ class OwnerDashboardController extends Controller
                 'data' => [
                     'id' => $tournament->id,
                     'has_group_stage' => $tournament->has_group_stage,
+                    'team_size' => $tournament->team_size,
+                    'max_teams' => $tournament->max_teams,
 
                 ],
                 'message' => 'Tournament details fetched successfully',
@@ -1786,5 +1791,277 @@ class OwnerDashboardController extends Controller
                 'message' => 'Failed to store player stats: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    public function getTournamentTeamsAndPlayers($tournament_id)
+    {
+        try {
+            $tournament = Tournament::with(['tournamentTeams.users', 'tournamentTeams.captain'])
+                ->findOrFail($tournament_id);
+
+            // Fetch users not already assigned to teams in this tournament
+            $usedUserIds = $tournament->tournamentTeams
+                ->flatMap->users
+                ->pluck('id')
+                ->toArray();
+            $availableUsers = User::whereNotIn('id', $usedUserIds)->get();
+
+            $data = [
+                'id' => $tournament->id,
+                'max_teams' => $tournament->max_teams,
+                'team_size' => $tournament->team_size,
+                'teams' => $tournament->tournamentTeams->map(function ($team) {
+                    return [
+                        'id' => $team->id,
+                        'team_name' => $team->team_name ?? 'Unnamed Team',
+                        'captain' => $team->captain ? [
+                            'id' => $team->captain->id,
+                            'name' => trim($team->captain->first_name . ' ' . $team->captain->last_name) ?: ($team->captain->username ?? 'Unknown Captain'),
+                            'username' => $team->captain->username,
+                        ] : null,
+                        'players' => $team->users->map(function ($user) {
+                            return [
+                                'id' => $user->id,
+                                'name' => trim($user->first_name . ' ' . $user->last_name) ?: ($user->username ?? 'Unknown User'),
+                                'username' => $user->username,
+                                'position' => $user->position ?? 'N/A',
+                            ];
+                        })->toArray(),
+                    ];
+                })->toArray(),
+                'players' => $availableUsers->map(function ($user) {
+                    return [
+                        'id' => $user->id,
+                        'name' => trim($user->first_name . ' ' . $user->last_name) ?: ($user->username ?? 'Unknown User'),
+                        'username' => $user->username,
+                        'position' => $user->position ?? 'N/A',
+                    ];
+                })->toArray(),
+            ];
+
+            return response()->json([
+                'data' => $data,
+                'message' => 'Teams and users fetched successfully'
+            ], 200);
+        } catch (\Exception $e) {
+            Log::error("Error fetching tournament teams and users: {$e->getMessage()}");
+            return response()->json([
+                'message' => 'Failed to fetch tournament teams and users',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    public function storeTournamentTeamsAndPlayers(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'tournament_id' => 'required|exists:tournaments,id',
+            'teams' => 'required|array',
+            'teams.*.id' => 'nullable|exists:tournament_teams,id',
+            'teams.*.name' => 'required|string|max:255',
+            'teams.*.captain_id' => 'nullable|exists:users,id',
+            'teams.*.player_ids' => 'required|array|size:8',
+            'teams.*.player_ids.*' => 'nullable|exists:users,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $tournamentId = $request->tournament_id;
+        $teamsData = $request->teams;
+
+        DB::transaction(function () use ($tournamentId, $teamsData) {
+            foreach ($teamsData as $index => $teamData) {
+                // Check for duplicate team name
+                $existingTeam = TournamentTeam::where('tournament_id', $tournamentId)
+                    ->where('team_name', $teamData['name'])
+                    ->where('id', '!=', $teamData['id'] ?? 0)
+                    ->first();
+                if ($existingTeam) {
+                    throw new \Illuminate\Validation\ValidationException(null, response()->json([
+                        'message' => 'Validation failed',
+                        'errors' => [
+                            "teams.{$index}.name" => ["The team name {$teamData['name']} is already taken in this tournament."],
+                        ],
+                    ], 422));
+                }
+
+                // Validate captain_id if team has players
+                $hasPlayers = array_filter($teamData['player_ids'], fn($id) => $id !== null);
+                if ($hasPlayers && !$teamData['captain_id']) {
+                    throw new \Illuminate\Validation\ValidationException(null, response()->json([
+                        'message' => 'Validation failed',
+                        'errors' => [
+                            "teams.{$index}.captain_id" => ["A captain is required for team {$teamData['name']} since it has players."],
+                        ],
+                    ], 422));
+                }
+
+                // Validate captain_id is in player_ids if provided
+                if ($teamData['captain_id'] && !in_array($teamData['captain_id'], array_filter($teamData['player_ids']))) {
+                    throw new \Illuminate\Validation\ValidationException(null, response()->json([
+                        'message' => 'Validation failed',
+                        'errors' => [
+                            "teams.{$index}.captain_id" => ["The captain must be one of the selected players for team {$teamData['name']}."],
+                        ],
+                    ], 422));
+                }
+
+                // Filter out already assigned players
+                $validPlayerIds = [];
+                foreach ($teamData['player_ids'] as $playerId) {
+                    if ($playerId) {
+                        $isAssigned = TournamentTeamPlayer::where('player_id', $playerId)
+                            ->whereHas('team', fn($q) => $q->where('tournament_id', $tournamentId))
+                            ->where('team_id', '!=', $teamData['id'] ?? 0)
+                            ->exists();
+
+                        if (!$isAssigned) {
+                            $validPlayerIds[] = $playerId;
+                        }
+                    }
+                }
+
+                // Skip team creation/update if no valid players
+                if ($hasPlayers && empty($validPlayerIds)) {
+                    throw new \Illuminate\Validation\ValidationException(null, response()->json([
+                        'message' => 'Validation failed',
+                        'errors' => [
+                            "teams.{$index}.player_ids" => ["No valid players available for team {$teamData['name']}. All provided players are already assigned."],
+                        ],
+                    ], 422));
+                }
+
+                // Ensure captain_id is among valid players if provided
+                if ($teamData['captain_id'] && !in_array($teamData['captain_id'], $validPlayerIds)) {
+                    throw new \Illuminate\Validation\ValidationException(null, response()->json([
+                        'message' => 'Validation failed',
+                        'errors' => [
+                            "teams.{$index}.captain_id" => ["The captain for team {$teamData['name']} must be one of the valid, unassigned players."],
+                        ],
+                    ], 422));
+                }
+
+                // Profanity filter
+                $badWords = ['fuck', 'hell', 'shit']; // Expand as needed
+                if (preg_match('/\b(' . implode('|', $badWords) . ')\b/i', strtolower($teamData['name']))) {
+                    throw new \Illuminate\Validation\ValidationException(null, response()->json([
+                        'message' => 'Validation failed',
+                        'errors' => [
+                            "teams.{$index}.name" => ["The team name {$teamData['name']} contains inappropriate words."],
+                        ],
+                    ], 422));
+                }
+
+                if ($teamData['id']) {
+                    // Update existing team
+                    $team = TournamentTeam::find($teamData['id']);
+                    if (!$team || $team->tournament_id != $tournamentId) {
+                        throw new \Illuminate\Validation\ValidationException(null, response()->json([
+                            'message' => 'Validation failed',
+                            'errors' => [
+                                "teams.{$index}.id" => ["Invalid team ID {$teamData['id']} for tournament ID {$tournamentId}."],
+                            ],
+                        ], 422));
+                    }
+                    $team->update([
+                        'team_name' => $teamData['name'],
+                        'captain_id' => $teamData['captain_id'],
+                    ]);
+
+                    // Remove existing players and re-add valid ones
+                    TournamentTeamPlayer::where('team_id', $team->id)->delete();
+                    foreach ($validPlayerIds as $playerId) {
+                        TournamentTeamPlayer::create([
+                            'team_id' => $team->id,
+                            'player_id' => $playerId,
+                        ]);
+                    }
+                } else {
+                    // Create new team
+                    $team = TournamentTeam::create([
+                        'tournament_id' => $tournamentId,
+                        'captain_id' => $teamData['captain_id'],
+                        'team_name' => $teamData['name'],
+                        'status' => 'pending',
+                        'is_public' => true,
+                        'join_password' => null,
+                    ]);
+
+                    foreach ($validPlayerIds as $playerId) {
+                        TournamentTeamPlayer::create([
+                            'team_id' => $team->id,
+                            'player_id' => $playerId,
+                        ]);
+                    }
+                }
+            }
+        });
+
+        return response()->json(['message' => 'Teams and players saved successfully']);
+    }
+
+    public function removePlayerFromTeam(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'tournament_id' => 'required|exists:tournaments,id',
+            'team_id' => 'required|exists:tournament_teams,id',
+            'player_id' => 'required|exists:users,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $tournamentId = $request->tournament_id;
+        $teamId = $request->team_id;
+        $playerId = $request->player_id;
+
+        $team = TournamentTeam::where('id', $teamId)
+            ->where('tournament_id', $tournamentId)
+            ->first();
+
+        if (!$team) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => [
+                    'team_id' => ["The team with ID $teamId does not belong to tournament ID $tournamentId."],
+                ],
+            ], 422);
+        }
+
+        $playerAssignment = TournamentTeamPlayer::where('team_id', $teamId)
+            ->where('player_id', $playerId)
+            ->first();
+
+        if (!$playerAssignment) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => [
+                    'player_id' => ["The player with ID $playerId is not assigned to team ID $teamId."],
+                ],
+            ], 422);
+        }
+
+        DB::transaction(function () use ($team, $teamId, $playerId, $playerAssignment) {
+            $playerAssignment->delete();
+
+            if ($team->captain_id === $playerId) {
+                $remainingPlayers = TournamentTeamPlayer::where('team_id', $teamId)
+                    ->pluck('player_id')
+                    ->toArray();
+
+                $team->update(['captain_id' => !empty($remainingPlayers) ? $remainingPlayers[0] : null]);
+            }
+        });
+
+        return response()->json(['message' => "Player with ID $playerId removed from team ID $teamId successfully"]);
     }
 }

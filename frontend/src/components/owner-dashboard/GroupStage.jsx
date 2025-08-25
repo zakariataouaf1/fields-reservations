@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import ownerDashboardApi from "../../services/owner-dashboard/ownerDashboardApi";
+import { Boxes } from "lucide-react";
 
 const GroupStage = () => {
   const { tournamentId } = useParams();
@@ -21,7 +22,7 @@ const GroupStage = () => {
         setActiveGroup(Object.keys(response.data.groups)[0] || null);
         setLoading(false);
       } catch (err) {
-        setError("Failed to load group stage data");
+        setError("The tournament doesnt have a group stage ");
         setLoading(false);
       }
     };
@@ -293,7 +294,18 @@ const GroupStage = () => {
   }
 
   if (error) {
-    return <div className="text-center p-8 text-red-600">{error}</div>;
+    return (
+      <div className="">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex flex-col items-center justify-center ">
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md w-full text-center">
+              <Boxes className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
+              <p className="text-yellow-700 text-sm leading-relaxed">{error}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!activeGroup) {

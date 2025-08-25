@@ -82,4 +82,9 @@ class User extends Authenticatable
     {
         return $this->roles()->where('name', $roleName)->exists();
     }
+
+    public function tournamentTeams()
+    {
+        return $this->belongsToMany(TournamentTeam::class, 'tournament_team_player', 'user_id', 'tournament_team_id');
+    }
 }

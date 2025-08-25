@@ -54,6 +54,9 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/owner/dashboard/tournament-winner/{tournamentId}', [OwnerDashboardController::class, 'getTournamentWinner']);
     Route::get('/owner/dashboard/tournament-players/{tournamentId}', [OwnerDashboardController::class, 'getTournamentPlayers']);
     Route::post('/owner/dashboard/tournament-player-stats/store', [OwnerDashboardController::class, 'storePlayerStats']);
+    Route::get('/owner/dashboard/tournament-teams-players/{tournamentId}', [OwnerDashboardController::class, 'getTournamentTeamsAndPlayers']);
+    Route::post('/owner/dashboard/tournament-teams-players/store', [OwnerDashboardController::class, 'storeTournamentTeamsAndPlayers']);
+    Route::post('/owner/dashboard/remove-player-from-team', [OwnerDashboardController::class, 'removePlayerFromTeam']);
 });
 
 require __DIR__ . '/auth.php';
