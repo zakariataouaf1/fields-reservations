@@ -6,9 +6,9 @@ import { useParams } from "react-router-dom";
 const PlayerProfileContext = createContext();
 
 export const PlayerProfileProvider = ({ children }) => {
-  const [profile, setProfile] = useState(null); // Store player overview data
-  const [loading, setLoading] = useState(false); // Track loading state
-  const [error, setError] = useState(null); // Track errors
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
   // Function to fetch player overview by username
   const fetchPlayerOverview = useCallback(async (userName) => {
     setLoading(true);
@@ -24,7 +24,6 @@ export const PlayerProfileProvider = ({ children }) => {
     }
   }, []);
 
-  // Function to clear the profile data (optional, e.g., for resetting)
   const clearProfile = useCallback(() => {
     setProfile(null);
     setError(null);
@@ -45,7 +44,6 @@ export const PlayerProfileProvider = ({ children }) => {
   );
 };
 
-// Custom hook to use the context
 export const usePlayerProfile = () => {
   const context = useContext(PlayerProfileContext);
   if (!context) {

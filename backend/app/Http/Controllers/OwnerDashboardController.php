@@ -639,7 +639,6 @@ class OwnerDashboardController extends Controller
             ], 500);
         }
     }
-
     public function getAllTournaments(Request $request)
     {
         try {
@@ -648,19 +647,59 @@ class OwnerDashboardController extends Controller
                 'name',
                 'status',
                 'max_teams',
-                'has_group_stage'
+                'team_size',
+                'has_group_stage',
+                'tournament_image'
             ])->get();
+
+            // Fetch team counts for all tournaments in one query
+            $teamCounts = TournamentTeam::select('tournament_id', \DB::raw('COUNT(*) as team_count'))
+                ->groupBy('tournament_id')
+                ->pluck('team_count', 'tournament_id')
+                ->toArray();
+
+            // Fetch player counts for all teams in one query
+            $playerCounts = TournamentTeamPlayer::select('team_id', \DB::raw('COUNT(*) as player_count'))
+                ->groupBy('team_id')
+                ->pluck('player_count', 'team_id')
+                ->toArray();
 
             \Log::info('Fetched all tournaments', ['count' => $tournaments->count()]);
 
             return response()->json([
-                'data' => $tournaments->map(function ($tournament) {
+                'data' => $tournaments->map(function ($tournament) use ($teamCounts, $playerCounts) {
+                    // Get team count for this tournament
+                    $teamCount = $teamCounts[$tournament->id] ?? 0;
+
+                    // Check if tournament has max_teams
+                    $hasMaxTeams = $teamCount === $tournament->max_teams;
+
+                    // Check if all teams have full players
+                    $allTeamsFull = true;
+                    if ($hasMaxTeams) {
+                        $teams = TournamentTeam::where('tournament_id', $tournament->id)->pluck('id');
+                        foreach ($teams as $teamId) {
+                            $playerCount = $playerCounts[$teamId] ?? 0;
+                            if ($playerCount < $tournament->team_size) {
+                                $allTeamsFull = false;
+                                break;
+                            }
+                        }
+                    } else {
+                        $allTeamsFull = false;
+                    }
+
+                    // Tournament is filled if it has max_teams and all teams have full players
+                    $isFilled = $hasMaxTeams && $allTeamsFull;
+
                     return [
                         'id' => $tournament->id,
                         'name' => $tournament->name,
                         'status' => $tournament->status,
                         'max_teams' => $tournament->max_teams,
                         'has_group_stage' => (bool) $tournament->has_group_stage,
+                        'image' => $tournament->tournament_image,
+                        'is_filled' => $isFilled,
                     ];
                 })->toArray(),
                 'message' => 'Tournaments fetched successfully',

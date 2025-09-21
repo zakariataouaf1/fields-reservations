@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useContext } from "react";
+import { useNavigate } from "react-router-dom";
 import { PitchesContext } from "../../context/PitchesContext";
 import { facilityIcons } from "../../assets/data/facilities";
 import CalendarBook from "../ui/CalendarBook";
@@ -6,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import pitchApi from "../../services/pitches/pitchApi";
 
 const Pitch = ({ id = 1 }) => {
+  const navigate = useNavigate();
   const { pitches, loading: contextLoading } = useContext(PitchesContext);
   const [pitch, setPitch] = useState(null);
-  const BASE_URL = "http://localhost:8000/storage/";
+  const BASE_URL = "http://localhost:8000/storage/pitches/images/";
   const [mainImage, setMainImage] = useState(null);
-  const [selectedDate, setSelectedDate] = useState(new Date()); // Today
+  const [selectedDate, setSelectedDate] = useState(new Date());
   const [duration, setDuration] = useState("1");
   const [selectedTimeSlot, setSelectedTimeSlot] = useState(null);
   const [timeSlots, setTimeSlots] = useState({
@@ -19,16 +21,14 @@ const Pitch = ({ id = 1 }) => {
   });
   const [timeSlotsLoading, setTimeSlotsLoading] = useState(false);
 
-  // Fetch pitch from context or API
   useEffect(() => {
     const fetchPitch = async () => {
-      // Fallback to API if pitch not in context
       try {
         const response = await pitchApi.getPitch(id, undefined);
-        console.log("Pitch from APIIIIII:", response.data.pitch); // Debug log
-        setPitch(response.data.pitch);
+        console.log("Pitch from API:", response.data.pitch);
         setPitch({
           ...response.data.pitch,
+          price_per_hour: parseFloat(response.data.pitch.price_per_hour) || 0,
           facilities: Array.isArray(response.data.pitch.facilities)
             ? response.data.pitch.facilities.map((facility) =>
                 facility.toLowerCase().replace(/\s+/g, "_")
@@ -44,7 +44,6 @@ const Pitch = ({ id = 1 }) => {
     fetchPitch();
   }, [id, pitches, contextLoading]);
 
-  // Fetch time slots
   useEffect(() => {
     const fetchTimeSlots = async () => {
       try {
@@ -81,6 +80,26 @@ const Pitch = ({ id = 1 }) => {
     fetchTimeSlots();
   }, [id, selectedDate]);
 
+  const handlePayPalPayment = () => {
+    if (!pitch || isNaN(pitch.price_per_hour)) {
+      console.error("Invalid pitch or price_per_hour:", pitch);
+      return;
+    }
+    const pricePerHour = parseFloat(pitch.price_per_hour) || 0;
+    const bookingData = {
+      pitchId: id,
+      pitchName: pitch.name || "Unknown Pitch",
+      selectedDate,
+      duration,
+      selectedTimeSlot,
+      pricePerHour,
+      totalAmount: duration === "1" ? pricePerHour : pricePerHour * 2,
+      location: pitch.city?.name || "Unknown Location",
+    };
+    console.log("Navigating with bookingData:", bookingData);
+    navigate(`/pitch/${id}/payment`, { state: { bookingData } });
+  };
+
   if (contextLoading) {
     return (
       <div className="min-h-screen bg-gray-50 py-8 text-center">Loading...</div>
@@ -98,7 +117,6 @@ const Pitch = ({ id = 1 }) => {
   return (
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-1">
-        {/* Header Section */}
         <div className="mb-8">
           <h1 className="text-4xl font-bold text-gray-900 mb-2">
             {pitch.name}
@@ -111,7 +129,7 @@ const Pitch = ({ id = 1 }) => {
                 : "Unknown Location"}
             </span>
             <span className="flex items-center gap-1">
-              💰 {pitch.price_per_hour || "0.00"} DH/hour
+              💰 {pitch.price_per_hour.toFixed(2)} DH/hour
             </span>
             <span className="flex items-center gap-1">
               ⭐ 4.8 (124 reviews)
@@ -120,7 +138,6 @@ const Pitch = ({ id = 1 }) => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Column - Images */}
           <div className="lg:col-span-2">
             <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
               {mainImage ? (
@@ -162,7 +179,6 @@ const Pitch = ({ id = 1 }) => {
               </div>
             </div>
 
-            {/* About Section */}
             <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-6 mt-6">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
                 About This Pitch
@@ -199,12 +215,6 @@ const Pitch = ({ id = 1 }) => {
                     </span>{" "}
                     {pitch.seating_available && "Yes"}
                   </p>
-                  {/* <p>
-                    <span className="font-medium text-gray-900">
-                      Maintenance:
-                    </span>{" "}
-                    Weekly professional
-                  </p> */}
                   <p>
                     <span className="font-medium text-gray-900">Cameras:</span>{" "}
                     {pitch.has_cameras && "Yes"}
@@ -213,7 +223,6 @@ const Pitch = ({ id = 1 }) => {
               </div>
             </div>
 
-            {/* Facilities Section */}
             <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-6 mt-6">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
                 Facilities & Amenities
@@ -245,7 +254,6 @@ const Pitch = ({ id = 1 }) => {
               </div>
             </div>
 
-            {/* Location & Contact */}
             <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-6 mt-6">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
                 Location & Contact
@@ -269,7 +277,6 @@ const Pitch = ({ id = 1 }) => {
             </div>
           </div>
 
-          {/* Right Column - Booking */}
           <div className="lg:col-span-1">
             <div className="sticky top-6">
               <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-6">
@@ -277,11 +284,10 @@ const Pitch = ({ id = 1 }) => {
                   Book Your Slot
                 </h2>
 
-                {/* Price Display */}
                 <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 mb-6">
                   <div className="flex items-center justify-between">
                     <span className="text-2xl font-bold text-emerald-700">
-                      {pitch.price_per_hour || "0.00"} DH
+                      {pitch.price_per_hour.toFixed(2)} DH
                     </span>
                     <span className="text-sm text-emerald-600">per hour</span>
                   </div>
@@ -380,17 +386,29 @@ const Pitch = ({ id = 1 }) => {
                     disabled={!selectedTimeSlot}
                   >
                     Reserve Now -{" "}
-                    {duration === "1"
+                    {(duration === "1"
                       ? pitch.price_per_hour
-                      : pitch.price_per_hour * 2 || "0.00"}{" "}
+                      : pitch.price_per_hour * 2
+                    ).toFixed(2)}{" "}
                     DH
                   </Button>
+
+                  <Button
+                    onClick={handlePayPalPayment}
+                    disabled={!selectedTimeSlot}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 flex items-center justify-center gap-2 transition-all duration-200"
+                  >
+                    <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current">
+                      <path d="M7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944.901C5.026.382 5.474 0 5.998 0h7.46c2.57 0 4.578.543 5.69 1.81 1.01 1.15 1.304 2.42 1.012 4.287-.023.143-.047.288-.077.437-.983 5.05-4.349 6.797-8.647 6.797h-2.19c-.524 0-.968.382-1.05.9l-1.12 7.106zm14.146-14.42a9.124 9.124 0 0 1-.077.437c-.983 5.05-4.349 6.797-8.647 6.797h-2.19c-.524 0-.968.382-1.05.9l-1.12 7.106-.32 2.027a.641.641 0 0 0 .633.74h4.608c.524 0 .968-.382 1.05-.9l.738-4.68h2.19c4.298 0 7.664-1.747 8.647-6.797.64-3.29-.09-5.549-1.462-6.63z" />
+                    </svg>
+                    Pay with PayPal
+                  </Button>
+
                   <p className="text-xs text-center text-gray-500">
                     Free cancellation up to 1 hour before start time
                   </p>
                 </div>
 
-                {/* Rules Section */}
                 <div className="mt-6 bg-red-50 border border-red-200 rounded-lg p-4">
                   <h4 className="font-semibold text-red-800 mb-2">
                     Important Rules

@@ -1,7 +1,9 @@
-import axios from "axios";
 import { axiosClient } from "../../api/axiosClient";
 
 const UserApi = {
+  register: async (userData) => {
+    return await axiosClient.post("/register", userData);
+  },
   login: async (email, password) => {
     return await axiosClient.post("/login", { email, password });
   },

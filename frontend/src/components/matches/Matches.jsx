@@ -77,7 +77,13 @@ const Matches = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 pb-4 mt-4">
             {filteredMatches.map((match) => (
-              <MatchCard key={match.id} match={match} />
+              <a
+                key={match.match_code}
+                href={`/matches/${match.match_code}`}
+                className="block"
+              >
+                <MatchCard match={match} />
+              </a>
             ))}
           </div>
         )}

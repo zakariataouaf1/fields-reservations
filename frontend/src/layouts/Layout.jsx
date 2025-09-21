@@ -192,23 +192,35 @@ export default function Layout() {
                   <Bell className="h-5 w-5" />
                 </Button>
 
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-gray-600 hover:text-emerald-600 hover:bg-emerald-50"
-                >
-                  <Mail className="h-5 w-5" />
-                </Button>
+                <Link to={"/chat"}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-gray-600 hover:text-emerald-600 hover:bg-emerald-50"
+                  >
+                    <Mail className="h-5 w-5" />
+                  </Button>
+                </Link>
                 <span className="hidden sm:inline text-sm font-medium text-gray-700">
                   {user && String(user.first_name + " " + user.last_name)}
                 </span>
 
-                <Avatar className="h-8 w-8 ring-2 ring-emerald-600 ring-offset-2">
-                  <AvatarImage src="" />
-                  <AvatarFallback className="bg-emerald-100 text-emerald-600">
-                    AV
-                  </AvatarFallback>
-                </Avatar>
+                <Link to={"/players/" + user.username}>
+                  <Avatar className="h-8 w-8 ring-2 ring-emerald-600 ring-offset-2">
+                    <AvatarImage
+                      src={
+                        "http://localhost:8000/storage/users/images/" +
+                          user.image || "/path/to/default-image.jpg"
+                      }
+                      alt="User Avatar"
+                    />
+                    <AvatarFallback className="bg-emerald-100 text-emerald-600">
+                      {user.image ? "" : "AV"}{" "}
+                      {/* If user image exists, show nothing in fallback, else show 'AV' */}
+                    </AvatarFallback>
+                  </Avatar>
+                </Link>
+
                 <Button
                   variant="ghost"
                   size="icon"
@@ -218,12 +230,14 @@ export default function Layout() {
                 </Button>
               </>
             ) : (
-              <Button
-                variant="default"
-                className="bg-emerald-600 text-white hover:bg-emerald-700"
-              >
-                Sign In
-              </Button>
+              <Link to={"/login"}>
+                <Button
+                  variant="default"
+                  className="bg-emerald-600 text-white hover:bg-emerald-700"
+                >
+                  Sign In
+                </Button>
+              </Link>
             )}
           </div>
         </div>

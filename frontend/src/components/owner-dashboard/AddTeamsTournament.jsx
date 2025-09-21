@@ -180,7 +180,6 @@ const AddTeamsTournament = () => {
               players: team.players.map((player, index) =>
                 index === playerIndex ? playerId : player
               ),
-              // Auto-select first player as captain if none is set
               captainIndex:
                 team.captainIndex === null &&
                 !team.players.some((p, i) => i !== playerIndex && p !== null)
@@ -241,6 +240,7 @@ const AddTeamsTournament = () => {
       const teamsResponse =
         await ownerDashboardApi.getTournamentTeamsAndPlayers(tournamentId);
       const teamsData = teamsResponse.data.data.teams;
+      setAvailablePlayers(teamsResponse.data.data.players || []);
       const existingTeams = teamsData.map((team) => ({
         id: team.id,
         name: team.team_name,
@@ -302,17 +302,16 @@ const AddTeamsTournament = () => {
 
   const getFilteredPlayers = (query, teamId) => {
     if (!query || query.length < 1) return [];
-    const currentTeam = teams.find((t) => t.id === teamId);
-    const selectedPlayerIds = currentTeam
-      ? currentTeam.players.filter((p) => p !== null)
-      : [];
+    const allAssignedPlayerIds = teams
+      .flatMap((team) => team.players)
+      .filter((p) => p !== null);
 
     return availablePlayers
       .filter(
         (player) =>
           (player.name?.toLowerCase().includes(query.toLowerCase()) ||
             player.username?.toLowerCase().includes(query.toLowerCase())) &&
-          !selectedPlayerIds.includes(player.id)
+          !allAssignedPlayerIds.includes(player.id)
       )
       .slice(0, 5);
   };
@@ -332,6 +331,113 @@ const AddTeamsTournament = () => {
         ? player.name
         : player.username || "Unknown User"
       : "";
+  };
+
+  const saveTeam = async (teamId) => {
+    if (!tournamentId || isNaN(tournamentId)) {
+      toast.error("Invalid tournament ID");
+      return;
+    }
+
+    const team = teams.find((t) => t.id === teamId);
+    if (!team) {
+      toast.error("Team not found");
+      return;
+    }
+
+    const data = {
+      tournament_id: tournamentId,
+      teams: [
+        {
+          id: team.id.toString().startsWith("temp-") ? null : team.id,
+          name: team.name.trim(),
+          captain_id:
+            team.captainIndex !== null ? team.players[team.captainIndex] : null,
+          player_ids: team.players,
+        },
+      ],
+    };
+
+    const teamData = data.teams[0];
+    if (!teamData.name) {
+      toast.error("Team must have a name");
+      return;
+    }
+    if (teamData.player_ids.some((p) => p !== null) && !teamData.captain_id) {
+      toast.error(`Select a captain for team ${teamData.name}`);
+      return;
+    }
+    if (
+      teamData.captain_id &&
+      !teamData.player_ids.includes(teamData.captain_id)
+    ) {
+      toast.error(
+        `Captain for team ${teamData.name} must be one of the selected players`
+      );
+      return;
+    }
+
+    try {
+      const response = await ownerDashboardApi.storeTournamentTeamsAndPlayers(
+        data
+      );
+      const teamsResponse =
+        await ownerDashboardApi.getTournamentTeamsAndPlayers(tournamentId);
+      const teamsData = teamsResponse.data.data.teams;
+      setAvailablePlayers(teamsResponse.data.data.players || []);
+      const existingTeams = teamsData.map((team) => ({
+        id: team.id,
+        name: team.team_name,
+        players: Array(tournamentDetails.team_size)
+          .fill(null)
+          .map((_, idx) => team.players[idx]?.id || null),
+        captainIndex: team.captain
+          ? team.players.findIndex((p) => p?.id === team.captain.id)
+          : null,
+      }));
+
+      const remainingTeamsCount =
+        tournamentDetails.max_teams - existingTeams.length;
+      const emptyTeams = Array.from(
+        { length: remainingTeamsCount },
+        (_, index) => ({
+          id: `temp-${existingTeams.length + index + 1}`,
+          name: "",
+          players: Array(tournamentDetails.team_size).fill(null),
+          captainIndex: null,
+        })
+      );
+
+      const updatedTeams = [...existingTeams, ...emptyTeams];
+      const updatedSearchQueries = {};
+      teamsData.forEach((team) => {
+        team.players.forEach((player, idx) => {
+          if (player && player.id) {
+            const dropdownKey = `${team.id}-${idx}`;
+            updatedSearchQueries[dropdownKey] =
+              player.name && player.name.trim()
+                ? player.name
+                : player.username || "Unknown User";
+          }
+        });
+      });
+      setTeams(updatedTeams);
+      setSearchQueries(updatedSearchQueries);
+      setTeamsDataCache(teamsData);
+      toast.success(response.data.message || "Team saved successfully");
+    } catch (error) {
+      const errorMessage =
+        error.response?.data?.message || "Failed to save team";
+      const errors = error.response?.data?.errors;
+      if (errors) {
+        Object.values(errors).forEach((errorArray) => {
+          errorArray.forEach((msg) => toast.error(msg));
+        });
+      } else {
+        toast.error(errorMessage);
+      }
+      console.error("Save team error:", error);
+    }
   };
 
   const saveTeams = async () => {
@@ -379,6 +485,7 @@ const AddTeamsTournament = () => {
       const teamsResponse =
         await ownerDashboardApi.getTournamentTeamsAndPlayers(tournamentId);
       const teamsData = teamsResponse.data.data.teams;
+      setAvailablePlayers(teamsResponse.data.data.players || []);
       const existingTeams = teamsData.map((team) => ({
         id: team.id,
         name: team.team_name,
@@ -516,6 +623,13 @@ const AddTeamsTournament = () => {
                       />
                     </div>
                   </div>
+                  <button
+                    onClick={() => saveTeam(team.id)}
+                    className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors shadow-sm"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Save</span>
+                  </button>
                 </div>
               </div>
 

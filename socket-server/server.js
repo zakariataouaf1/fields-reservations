@@ -328,6 +328,214 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => {
     console.log("User Disconnected", socket.id);
   });
+
+  socket.on("join_conversation", async (data) => {
+    const { conversationId, userId } = data;
+    console.log(
+      `DEBUG: join_conversation received: userId=${userId}, conversationId=${conversationId}, socketId=${socket.id}`
+    );
+
+    if (!conversationId || !userId) {
+      console.error(
+        `DEBUG: Invalid join_conversation data: ${JSON.stringify(data)}`
+      );
+      socket.emit("join_conversation_error", {
+        message: "Invalid conversationId or userId",
+      });
+      return;
+    }
+
+    try {
+      socket.join(`conversation_${conversationId}`);
+      console.log(
+        `DEBUG: User ${userId} joined conversation_${conversationId}`
+      );
+      console.log(
+        `DEBUG: Rooms for socket ${socket.id}:`,
+        Array.from(socket.rooms)
+      );
+
+      const response = await axios.post(
+        "http://localhost:8000/api/update-last-seen",
+        {
+          user_id: userId,
+          conversation_id: conversationId,
+          last_seen_at: new Date().toISOString(),
+        },
+        {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      console.log(
+        `DEBUG: update-last-seen API response for user ${userId} in conversation ${conversationId}:`,
+        response.data
+      );
+
+      io.to(`conversation_${conversationId}`).emit("user_status_update", {
+        conversationId,
+        userId,
+        status: "Online",
+      });
+    } catch (error) {
+      console.error(
+        `DEBUG: Error in join_conversation for user ${userId} in conversation ${conversationId}:`,
+        error.response?.data || error.message
+      );
+      socket.emit("join_conversation_error", {
+        message: "Failed to join conversation",
+      });
+    }
+  });
+
+  socket.on("send_conversation_message", async (data) => {
+    const { conversationId, userId, message } = data;
+    console.log(
+      `DEBUG: send_conversation_message received: userId=${userId}, conversationId=${conversationId}, message=${JSON.stringify(
+        message
+      )}`
+    );
+
+    if (!conversationId || !userId || !message || !message.id) {
+      console.error(
+        `DEBUG: Invalid send_conversation_message data: ${JSON.stringify(data)}`
+      );
+      socket.emit("send_conversation_message_error", {
+        message: "Invalid message data",
+      });
+      return;
+    }
+
+    try {
+      console.log(
+        `DEBUG: Broadcasting new_conversation_message to conversation_${conversationId}`
+      );
+      io.to(`conversation_${conversationId}`).emit("new_conversation_message", {
+        conversationId,
+        userId,
+        message,
+      });
+      console.log(
+        `DEBUG: Broadcasted new_conversation_message to conversation_${conversationId}, messageId=${message.id}`
+      );
+    } catch (error) {
+      console.error(
+        `DEBUG: Error in send_conversation_message for user ${userId} in conversation ${conversationId}:`,
+        error.message
+      );
+      socket.emit("send_conversation_message_error", {
+        message: "Failed to send message",
+      });
+    }
+  });
+
+  socket.on("leave_conversation", async (data) => {
+    const { conversationId, userId } = data;
+    console.log(`leave_conversation received:`, data);
+
+    if (!conversationId || !userId) {
+      socket.emit("leave_conversation_error", {
+        message: "Invalid conversationId or userId",
+      });
+      return;
+    }
+
+    try {
+      socket.leave(`conversation_${conversationId}`);
+      console.log(`User ${userId} left conversation ${conversationId}`);
+
+      // Update last_seen_at to null
+      const response = await axios.post(
+        "http://localhost:8000/api/update-last-seen",
+        {
+          user_id: userId,
+          conversation_id: conversationId,
+          last_seen_at: null,
+        },
+        {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      console.log("update-last-seen API response:", response.data);
+
+      // Notify other users in the conversation
+      socket.to(`conversation_${conversationId}`).emit("user_status_update", {
+        conversationId,
+        userId,
+        status: "Offline",
+      });
+    } catch (error) {
+      console.error(
+        "Error in leave_conversation:",
+        error.response?.data || error.message
+      );
+      socket.emit("leave_conversation_error", {
+        message: "Failed to leave conversation",
+      });
+    }
+  });
+
+  socket.on("disconnect_conversation", async (data) => {
+    const { conversationId, userId } = data;
+    console.log(`disconnect_conversation received:`, data);
+
+    if (!conversationId || !userId) {
+      socket.emit("disconnect_conversation_error", {
+        message: "Invalid conversationId or userId",
+      });
+      return;
+    }
+
+    try {
+      socket.leave(`conversation_${conversationId}`);
+      console.log(
+        `User ${userId} disconnected from conversation ${conversationId}`
+      );
+
+      // Update last_seen_at to null
+      const response = await axios.post(
+        "http://localhost:8000/api/update-last-seen",
+        {
+          user_id: userId,
+          conversation_id: conversationId,
+          last_seen_at: null,
+        },
+        {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      console.log(
+        `update-last-seen API response for disconnect_conversation user ${userId} in conversation ${conversationId}:`,
+        response.data
+      );
+
+      // Notify other users in the conversation
+      io.to(`conversation_${conversationId}`).emit("user_status_update", {
+        conversationId,
+        userId,
+        status: "Offline",
+      });
+    } catch (error) {
+      console.error(
+        `Error in disconnect_conversation for user ${userId} in conversation ${conversationId}:`,
+        error.response?.data || error.message
+      );
+      socket.emit("disconnect_conversation_error", {
+        message: "Failed to disconnect from conversation",
+      });
+    }
+  });
 });
 
 const PORT = process.env.PORT || 3001;

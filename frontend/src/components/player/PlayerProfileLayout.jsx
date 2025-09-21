@@ -13,11 +13,13 @@ import {
   Navigation,
   Activity,
   Link,
+  MessageSquare,
 } from "lucide-react";
-import { NavLink, Outlet, useParams } from "react-router-dom";
+import { NavLink, Outlet, useNavigate, useParams } from "react-router-dom";
 import { usePlayerProfile } from "../../context/PlayerProfileContext";
 export default function PlayerProfileLayout() {
   const { profile, loading, error, fetchPlayerOverview } = usePlayerProfile();
+  const navigate = useNavigate(); // For navigation to chat
 
   const [activeTab, setActiveTab] = useState("overview");
   const { userName } = useParams();
@@ -44,6 +46,17 @@ export default function PlayerProfileLayout() {
     return age;
   };
 
+  const handleMessageClick = () => {
+    if (!profile?.user_info?.id) {
+      console.error("Cannot start chat: profile.user_info.id is undefined", {
+        profile,
+      });
+      toast.error("Unable to start chat. Profile data is not loaded.");
+      return;
+    }
+    navigate(`/chat/${profile.user_info.id}`);
+  };
+
   return (
     <div className="min-h-screen p-4">
       <div className="max-w-6xl mx-auto">
@@ -53,7 +66,9 @@ export default function PlayerProfileLayout() {
             {/* Profile Image */}
             <div className="flex-shrink-0">
               <img
-                src={profile?.user_info.profilePhoto}
+                src={
+                  "http://localhost:8000/storage/" + profile?.user_info.photo
+                }
                 alt={profile?.user_info.name}
                 className="w-48 h-48 rounded-full object-cover border-4 border-emerald-200 shadow-lg"
               />
@@ -63,7 +78,16 @@ export default function PlayerProfileLayout() {
             <div className="flex-1 text-center lg:text-left">
               <h1 className="text-3xl font-bold text-gray-900 mb-2">
                 {profile?.user_info.username}
+                <button
+                  onClick={handleMessageClick}
+                  className="p-2 rounded-full text-emerald-600 hover:bg-emerald-100 transition-colors"
+                  title="Message this player"
+                  disabled={loading || !profile?.user_info?.id} // Disable if loading or no ID
+                >
+                  <MessageSquare className="w-6 h-6" />
+                </button>
               </h1>
+
               <div className="flex items-center justify-center lg:justify-start space-x-4 mb-3">
                 <span className="px-3 py-1 bg-emerald-100 text-emerald-700 rounded-full text-sm font-medium">
                   {profile?.user_info.position}
@@ -76,7 +100,7 @@ export default function PlayerProfileLayout() {
               <div className="flex items-center justify-center lg:justify-start space-x-2 mb-4 text-gray-600">
                 <MapPin className="w-4 h-4" />
                 <span className="text-sm">
-                  {profile?.user_info.nationality}
+                  {profile?.user_info.nationality_code}
                 </span>
                 <span className="text-sm">
                   • Joined{" "}

@@ -4,11 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Matche;
 use App\Models\MatchPlayer;
+use App\Models\Payment;
+use App\Models\PitchAvailability;
 use Carbon\Carbon;
+use DateTime;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 
 class MatchController extends Controller
 {
@@ -631,5 +635,138 @@ class MatchController extends Controller
         $result['players'] = array_merge($teamA, $teamB);
 
         return response()->json($result);
+    }
+
+    public function book(Request $request)
+    {
+        Log::info("zzz");
+
+        // Validate the request payload
+        $validator = Validator::make($request->all(), [
+            'pitch_id' => 'required|exists:pitches,id',
+            'host_id' => 'required|exists:users,id',
+            'match_date' => 'required|date|after_or_equal:today',
+            'start_time' => 'required|date_format:H:i',
+            'end_time' => 'required|date_format:H:i|after:start_time',
+            'duration_hours' => 'required|integer|min:1',
+            'total_price' => 'required|numeric|min:0',
+            'payment_status' => 'required|in:pending,paid,refunded',
+            'match_status' => 'required|in:scheduled,ongoing,completed,cancelled',
+            'match_code' => 'required|integer|unique:matches,match_code',
+            'payment.payment_id' => 'required|string|unique:payments,payment_id',
+            'payment.amount' => 'required|numeric|min:0',
+            'payment.payment_method' => 'required|in:paypal',
+            'payment.status' => 'required|in:pending,completed,failed,refunded',
+            'payment.transaction_id' => 'nullable|string',
+            'payment.payment_details' => 'nullable|json',
+            'payment.paid_at' => 'nullable|date',
+        ], [
+            'host_id.required' => 'The host ID is required. Please ensure you are logged in.',
+            'start_time.date_format' => 'The start time must be in HH:mm format (e.g., 14:00).',
+            'end_time.date_format' => 'The end time must be in HH:mm format (e.g., 15:00).',
+            'end_time.after' => 'The end time must be after the start time.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        // Ensure the authenticated user matches the host_id
+        if ($request->user()->id !== $request->host_id) {
+            return response()->json(['error' => 'Unauthorized: Host ID does not match authenticated user'], 403);
+        }
+
+
+        // Check pitch availability
+        $dayOfWeek = strtolower(date('l', strtotime($request->match_date)));
+        $availability = PitchAvailability::where('pitch_id', $request->pitch_id)
+            ->where('day_of_week', $dayOfWeek)
+            ->where('is_available', true)
+            ->first();
+
+        if (!$availability) {
+            return response()->json(['error' => 'Pitch is not available on this day'], 409);
+        }
+
+        $startTime = new DateTime("1970-01-01 {$request->start_time}");
+        $endTime = new DateTime("1970-01-01 {$request->end_time}");
+        $availStart = new DateTime("1970-01-01 {$availability->start_time}");
+        $availEnd = new DateTime("1970-01-01 {$availability->end_time}");
+
+        if ($startTime < $availStart || $endTime > $availEnd) {
+            Log::info($startTime);
+            Log::info($availStart);
+            Log::info($endTime);
+            Log::info($availEnd);
+            return response()->json(['error' => 'Selected time slot is outside pitch availability'], 409);
+        }
+
+        // Check for overlapping bookings
+        $existingMatch = Matche::where('pitch_id', $request->pitch_id)
+            ->where('match_date', $request->match_date)
+            ->where(function ($query) use ($request) {
+                $query->where(function ($q) use ($request) {
+                    $q->where('start_time', '<', $request->end_time) // New start_time is before existing end_time
+                        ->where('end_time', '>', $request->start_time); // New end_time is after existing start_time
+                });
+            })
+            ->exists();
+
+        if ($existingMatch) {
+            Log::error('Time slot already booked', [
+                'pitch_id' => $request->pitch_id,
+                'match_date' => $request->match_date,
+                'start_time' => $request->start_time,
+                'end_time' => $request->end_time
+            ]);
+            return response()->json(['error' => 'Time slot is already booked'], 409);
+        }
+
+        // Create match and payment in a transaction
+        try {
+            return DB::transaction(function () use ($request) {
+                // Create match
+                $match = Matche::create([
+                    'match_code' => $request->match_code,
+                    'pitch_id' => $request->pitch_id,
+                    'host_id' => $request->host_id,
+                    'match_date' => $request->match_date,
+                    'start_time' => $request->start_time,
+                    'end_time' => $request->end_time,
+                    'duration_hours' => $request->duration_hours,
+                    'max_players' => $request->input('max_players', 10),
+                    'visibility' => $request->input('visibility', 'public'),
+                    'total_price' => $request->total_price,
+                    'payment_status' => $request->payment_status,
+                    'match_status' => $request->match_status,
+                    'is_room_closed' => $request->input('is_room_closed', false),
+                    'notes' => $request->input('notes'),
+                ]);
+
+                Log::info($request->payment['paid_at']);
+                Payment::create([
+                    'payment_id' => $request->payment['payment_id'],
+                    'match_id' => $match->id,
+                    'host_id' => $request->host_id,
+                    'amount' => $request->payment['amount'],
+                    'payment_method' => $request->payment['payment_method'],
+                    'status' => $request->payment['status'],
+                    'transaction_id' => $request->payment['transaction_id'],
+                    'payment_details' => $request->payment['payment_details'],
+                    //'paid_at' => $request->payment['paid_at'],
+                ]);
+
+                return response()->json([
+                    'message' => 'Booking created successfully',
+                    'match' => $match,
+                    'payment' => [
+                        'payment_id' => $request->payment['payment_id'],
+                        'status' => $request->payment['status'],
+                    ],
+                ], 201);
+            });
+        } catch (\Exception $e) {
+            return response()->json(['error' => 'Failed to create booking: ' . $e->getMessage()], 500);
+        }
     }
 }

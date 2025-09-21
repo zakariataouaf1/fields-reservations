@@ -10,6 +10,7 @@ import { MatchLobbyProvider } from "./context/MatchLobbyContext";
 import { PlayerProfileProvider } from "./context/PlayerProfileContext";
 import DashboardOverview from "./components/owner-dashboard/Overview";
 import { OwnerDashboardProvider } from "./context/OwnerDashboardContext";
+import { TournamentProvider } from "./context/TournamentContext";
 
 function App() {
   const { loading } = useAuth();

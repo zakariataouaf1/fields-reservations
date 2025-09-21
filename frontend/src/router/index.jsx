@@ -38,6 +38,19 @@ import TournamentWinner from "../components/owner-dashboard/TournamentWinner";
 import PlayerTournamentStats from "../components/owner-dashboard/PlayerTournamentStats";
 import TournamentsPage from "../components/owner-dashboard/TournamentsPage";
 import AddTeamsTournament from "../components/owner-dashboard/AddTeamsTournament";
+import UpcomingTournaments from "../components/tournaments/UpcomingTournaments";
+import ActiveTournaments from "../components/tournaments/ActiveTournaments";
+import CompletedTournaments from "../components/tournaments/CompletedTournaments";
+import TournamentDetails from "../components/tournaments/TournamentDetails";
+import TournamentDetailsLayout from "../layouts/TournamentDetailsLayout";
+import TournamentInfo from "../components/tournaments/TournamentInfo";
+import TournamentRules from "../components/tournaments/TournamentRules";
+import TournamentTeams from "../components/tournaments/TournamentTeams";
+import TournamentBracket from "../components/tournaments/TournamentBracket";
+import TournamentGroupStage from "../components/tournaments/TournamentGroupStage";
+import PayPalPaymentPage from "../components/pitches/PaypalPaiementPage";
+import Chat from "../components/chat/Chat";
+import RegistrationForm from "../components/register/RegistrationForm";
 
 export const router = createBrowserRouter([
   {
@@ -45,12 +58,30 @@ export const router = createBrowserRouter([
     element: <Layout />, // public site layout (matches, pitches, news, players, login, register)
     children: [
       { index: true, element: <Home /> },
+      { path: "/chat", element: <Chat /> },
+      { path: "/chat/:recipientId", element: <Chat /> },
       { path: "/matches", element: <Matches /> },
       { path: "/matches/finished", element: <FinishedMatches /> },
       { path: "/pitches", element: <Pitches /> },
       { path: "/pitch/:id", element: <Pitch /> },
+      { path: "/pitch/:id/payment", element: <PayPalPaymentPage /> },
       { path: "/matches/:matchId", element: <MatchLobby /> },
       { path: "/matches/:matchId/stats", element: <MatchStats /> },
+      { path: "/tournaments", element: <UpcomingTournaments /> },
+      { path: "/tournaments/active", element: <ActiveTournaments /> },
+      { path: "/tournaments/finished", element: <CompletedTournaments /> },
+      { path: "/tournaments/details", element: <TournamentDetails /> },
+      {
+        path: "/tournaments/:tournamentId",
+        element: <TournamentDetailsLayout />,
+        children: [
+          { index: true, element: <TournamentInfo /> },
+          { path: "rules", element: <TournamentRules /> },
+          { path: "teams", element: <TournamentTeams /> },
+          { path: "bracket", element: <TournamentBracket /> },
+          { path: "groups", element: <TournamentGroupStage /> },
+        ],
+      },
       {
         path: "/players/:userName",
         element: <PlayerProfileLayout />,
@@ -119,10 +150,11 @@ export const router = createBrowserRouter([
   {
     path: "/login",
     element: <GuestLayout />, //
-    children: [
-      { index: true, element: <UserLogin /> },
-      { path: "register", element: <Register /> },
-    ],
+    children: [{ index: true, element: <UserLogin /> }],
+  },
+  {
+    path: "/register",
+    element: <RegistrationForm />, //
   },
   /*   {
     path: "/admin",

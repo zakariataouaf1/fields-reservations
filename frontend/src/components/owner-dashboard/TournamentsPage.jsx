@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Users, Trash2 } from "lucide-react";
+import { Users, Trash2, Clock, CheckCircle } from "lucide-react";
 import ownerDashboardApi from "../../services/owner-dashboard/ownerDashboardApi";
 
 const TournamentsPage = () => {
@@ -8,16 +8,6 @@ const TournamentsPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
-
-  // Default tournament images
-  const defaultImages = [
-    "https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=400&h=200&fit=crop",
-    "https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?w=400&h=200&fit=crop",
-    "https://images.unsplash.com/photo-1560272564-c83b66b1ad12?w=400&h=200&fit=crop",
-    "https://images.unsplash.com/photo-1551698618-1dfe5d97d256?w=400&h=200&fit=crop",
-    "https://images.unsplash.com/photo-1579952363873-27d3bfad9c0c?w=400&h=200&fit=crop",
-    "https://images.unsplash.com/photo-1553778263-73a83bab9b0c?w=400&h=200&fit=crop",
-  ];
 
   useEffect(() => {
     const fetchTournaments = async () => {
@@ -29,12 +19,8 @@ const TournamentsPage = () => {
         const tournamentsArray = response.data?.data || response.data || [];
         console.log("Tournaments array:", tournamentsArray);
 
-        const tournamentsData = tournamentsArray.map((tournament, index) => ({
-          ...tournament,
-          image: defaultImages[index % defaultImages.length],
-        }));
-        setTournaments(tournamentsData);
-        console.log("Tournaments with images:", tournamentsData);
+        setTournaments(tournamentsArray);
+        console.log("Tournaments:", tournamentsArray);
         setLoading(false);
       } catch (error) {
         setError(error.response?.data?.message || "Failed to load tournaments");
@@ -85,6 +71,22 @@ const TournamentsPage = () => {
     return status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
   };
 
+  const getFilledStatus = (isFilled) => {
+    if (isFilled) {
+      return {
+        text: "Ready to Start",
+        color: "bg-emerald-100 text-emerald-700 border-emerald-200",
+        icon: <CheckCircle className="w-4 h-4" />,
+      };
+    } else {
+      return {
+        text: "Pending Teams & Players",
+        color: "bg-orange-100 text-orange-700 border-orange-200",
+        icon: <Clock className="w-4 h-4" />,
+      };
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-96">
@@ -129,107 +131,131 @@ const TournamentsPage = () => {
 
         {/* Tournaments Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {tournaments.map((tournament) => (
-            <div
-              key={tournament.id}
-              className="bg-white border border-emerald-100 rounded-xl shadow-sm hover:shadow-lg hover:border-emerald-200 transition-all duration-300 overflow-hidden group"
-            >
-              {/* Tournament Image with Delete Button */}
-              <div className="relative h-40 w-full">
-                <img
-                  src={tournament.image}
-                  alt={tournament.name}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent"></div>
+          {tournaments.map((tournament) => {
+            const filledStatus = getFilledStatus(tournament.is_filled);
 
-                {/* Delete Button - Top Right */}
-                <button
-                  onClick={() => handleDeleteTournament(tournament.id)}
-                  disabled={deletingId === tournament.id}
-                  className="absolute top-3 right-3 bg-red-500 hover:bg-red-600 text-white p-2 rounded-full opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-lg disabled:opacity-50"
-                  title="Delete Tournament"
-                >
-                  {deletingId === tournament.id ? (
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+            return (
+              <div
+                key={tournament.id}
+                className="bg-white border border-emerald-100 rounded-xl shadow-sm hover:shadow-lg hover:border-emerald-200 transition-all duration-300 overflow-hidden group"
+              >
+                {/* Tournament Image with Delete Button */}
+                <div className="relative h-40 w-full">
+                  {tournament?.image ? (
+                    <img
+                      src={`http://localhost:8000/storage/${tournament.image}`}
+                      alt={tournament.name}
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
-                    <Trash2 className="w-4 h-4" />
+                    <div className="w-full h-full bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center">
+                      <div className="text-white text-4xl font-bold opacity-20">
+                        {tournament.name?.charAt(0) || "T"}
+                      </div>
+                    </div>
                   )}
-                </button>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent"></div>
 
-                {/* Status Badge - Top Left */}
-                <div className="absolute top-3 left-3">
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs font-semibold border ${getStatusColor(
-                      tournament.status
-                    )} backdrop-blur-sm`}
+                  {/* Delete Button - Top Right */}
+                  <button
+                    onClick={() => handleDeleteTournament(tournament.id)}
+                    disabled={deletingId === tournament.id}
+                    className="absolute top-3 right-3 bg-red-500 hover:bg-red-600 text-white p-2 rounded-full opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-lg disabled:opacity-50"
+                    title="Delete Tournament"
                   >
-                    {formatStatus(tournament.status)}
-                  </span>
-                </div>
-              </div>
+                    {deletingId === tournament.id ? (
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                  </button>
 
-              {/* Card Content */}
-              <div className="p-5">
-                {/* Tournament Header */}
-                <div className="mb-4">
-                  <h3 className="text-xl font-bold text-gray-900 mb-1">
-                    {tournament.name}
-                  </h3>
-                  <p className="text-sm text-gray-500">
-                    Tournament #{tournament.id}
-                  </p>
-                </div>
-
-                {/* Tournament Details */}
-                <div className="space-y-3 mb-5">
-                  <div className="flex items-center justify-between py-2 px-3 bg-emerald-50 rounded-lg">
-                    <span className="text-sm font-medium text-emerald-700">
-                      Max Teams:
-                    </span>
-                    <span className="text-sm font-bold text-emerald-900">
-                      {tournament.max_teams}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-lg">
-                    <span className="text-sm font-medium text-gray-600">
-                      Group Stage:
-                    </span>
+                  {/* Status Badge - Top Left */}
+                  <div className="absolute top-3 left-3">
                     <span
-                      className={`text-sm font-bold ${
-                        tournament.has_group_stage
-                          ? "text-emerald-600"
-                          : "text-gray-500"
-                      }`}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold border ${getStatusColor(
+                        tournament.status
+                      )} backdrop-blur-sm`}
                     >
-                      {tournament.has_group_stage ? "✓ Yes" : "✗ No"}
+                      {formatStatus(tournament.status)}
                     </span>
                   </div>
                 </div>
 
-                {/* Action Buttons */}
-                <div className="space-y-2">
-                  {/* View Tournament Button */}
-                  <Link
-                    to={`/owner-dashboard/tournaments/${tournament.id}`}
-                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors duration-200 text-center block shadow-sm hover:shadow-md"
-                  >
-                    View Tournament
-                  </Link>
+                {/* Card Content */}
+                <div className="p-5">
+                  {/* Tournament Header */}
+                  <div className="mb-4">
+                    <h3 className="text-xl font-bold text-gray-900 mb-1">
+                      {tournament.name}
+                    </h3>
+                    <p className="text-sm text-gray-500">
+                      Tournament #{tournament.id}
+                    </p>
+                  </div>
 
-                  {/* Add Teams Button */}
-                  <Link
-                    to={`/owner-dashboard/tournaments/${tournament.id}/teams/add`}
-                    className="w-full bg-white hover:bg-emerald-50 text-emerald-600 border border-emerald-200 hover:border-emerald-300 py-2.5 px-4 rounded-lg text-sm font-semibold transition-all duration-200 text-center block flex items-center justify-center space-x-2 shadow-sm"
-                  >
-                    <Users className="w-4 h-4" />
-                    <span>Add Teams</span>
-                  </Link>
+                  {/* Tournament Status - Is Filled */}
+                  <div className="mb-4">
+                    <div
+                      className={`flex items-center space-x-2 py-2 px-3 rounded-lg border ${filledStatus.color}`}
+                    >
+                      {filledStatus.icon}
+                      <span className="text-sm font-medium">
+                        {filledStatus.text}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Tournament Details */}
+                  <div className="space-y-3 mb-5">
+                    <div className="flex items-center justify-between py-2 px-3 bg-emerald-50 rounded-lg">
+                      <span className="text-sm font-medium text-emerald-700">
+                        Max Teams:
+                      </span>
+                      <span className="text-sm font-bold text-emerald-900">
+                        {tournament.max_teams}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-lg">
+                      <span className="text-sm font-medium text-gray-600">
+                        Group Stage:
+                      </span>
+                      <span
+                        className={`text-sm font-bold ${
+                          tournament.has_group_stage
+                            ? "text-emerald-600"
+                            : "text-gray-500"
+                        }`}
+                      >
+                        {tournament.has_group_stage ? "✓ Yes" : "✗ No"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="space-y-2">
+                    {/* View Tournament Button */}
+                    <Link
+                      to={`/owner-dashboard/tournaments/${tournament.id}`}
+                      className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors duration-200 text-center block shadow-sm hover:shadow-md"
+                    >
+                      View Tournament
+                    </Link>
+
+                    {/* Add Teams Button */}
+                    <Link
+                      to={`/owner-dashboard/tournaments/${tournament.id}/add-teams`}
+                      className="w-full bg-white hover:bg-emerald-50 text-emerald-600 border border-emerald-200 hover:border-emerald-300 py-2.5 px-4 rounded-lg text-sm font-semibold transition-all duration-200 text-center block flex items-center justify-center space-x-2 shadow-sm"
+                    >
+                      <Users className="w-4 h-4" />
+                      <span>Manage Teams</span>
+                    </Link>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Empty State */}

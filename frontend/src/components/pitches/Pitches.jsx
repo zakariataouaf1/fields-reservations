@@ -12,7 +12,9 @@ const PitchCard = ({ pitch }) => {
         <div className="w-full sm:w-1/4 h-40 bg-gray-200 flex items-center justify-center">
           {pitch.photo ? (
             <img
-              src={pitch.photo}
+              src={
+                "http://localhost:8000/storage/pitches/images/" + pitch.photo
+              }
               alt={pitch.name}
               className="w-full h-full object-cover"
             />
@@ -170,7 +172,9 @@ const Pitches = () => {
         ) : (
           <div className="grid grid-cols-1 gap-4 pb-4 mt-4">
             {filteredPitches.map((pitch) => (
-              <PitchCard key={pitch.id} pitch={pitch} />
+              <a key={pitch.id} href={`/pitch/${pitch.id}`} className="block">
+                <PitchCard pitch={pitch} />
+              </a>
             ))}
           </div>
         )}

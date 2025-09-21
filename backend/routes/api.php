@@ -1,10 +1,13 @@
 <?php
 
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\MatchController;
 use App\Http\Controllers\MatchMessageController;
 use App\Http\Controllers\OwnerDashboardController;
+use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PitchController;
 use App\Http\Controllers\PlayerProfileController;
+use App\Http\Controllers\TournamentController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -24,8 +27,12 @@ Route::post('/players/review/post', [PlayerProfileController::class, 'postReview
 Route::delete('/players/review/delete/{reviewId}', [PlayerProfileController::class, 'deleteReview']);
 Route::put('/players/review/update/{reviewId}', [PlayerProfileController::class, 'updateReview']);
 Route::get('/matches/{matchId}/stats', [MatchController::class, 'getStats']);
-
-
+Route::get('/tournaments', [TournamentController::class, 'getUpcomingTournaments']);
+Route::get('/tournaments/active', [TournamentController::class, 'getActiveTournaments']);
+Route::get('/tournaments/finished', [TournamentController::class, 'getFinishedTournaments']);
+Route::get('/tournaments/{id}', [TournamentController::class, 'getTournamentById']);
+Route::get('/tournaments/{tournamentId}/brackets', [TournamentController::class, 'getPublicEliminationStageData']);
+Route::get('/tournaments/{tournamentId}/groups', [TournamentController::class, 'getPublicGroupStageData']);
 Route::prefix('matches/{matchId}')->group(function () {
     Route::get('messages', [MatchMessageController::class, 'index']);
     Route::post('messages', [MatchMessageController::class, 'store']);
@@ -57,6 +64,17 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/owner/dashboard/tournament-teams-players/{tournamentId}', [OwnerDashboardController::class, 'getTournamentTeamsAndPlayers']);
     Route::post('/owner/dashboard/tournament-teams-players/store', [OwnerDashboardController::class, 'storeTournamentTeamsAndPlayers']);
     Route::post('/owner/dashboard/remove-player-from-team', [OwnerDashboardController::class, 'removePlayerFromTeam']);
+
+    Route::post('/matches/book', [MatchController::class, 'book']);
+    Route::post('/payments/verify', [PaymentController::class, 'verify']);
+
+    Route::get('/conversations', [ChatController::class, 'getConversations']);
+    Route::post('/conversations/start', [ChatController::class, 'startConversation']);
+    Route::post('/conversations/{conversationId}/messages', [ChatController::class, 'sendMessage']);
+    Route::get('/conversations/{conversationId}/messages', [ChatController::class, 'getMessages']);
 });
+
+Route::post('/update-last-seen', [ChatController::class, 'updateLastSeen']);
+
 
 require __DIR__ . '/auth.php';

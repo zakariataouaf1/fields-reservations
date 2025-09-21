@@ -158,7 +158,7 @@ class PlayerProfileController extends Controller
             'weight' => $user->weight,
             'preferred_foot' => $user->preferred_foot,
             'birth_date' => $user->birth_date,
-            'created_at' => $user->created_at,
+            'created_at' => date_format($user->created_at, "Y/m/d"),
             'updated_at' => $user->updated_at
         ];
 
